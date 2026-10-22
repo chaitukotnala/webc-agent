@@ -1,0 +1,195 @@
+import { createServer } from 'vite';
+import { chromium } from '@playwright/test';
+import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+
+await mkdir('work/ui-test',{ recursive: true });
+const fixture = `
+import React from 'react';
+const getToken = async () => 'synthetic-browser-test-session';
+export const useAuth = () => ({ getToken, isLoaded: true, isSignedIn: true, userId: 'user_fixture' });
+export const useClerk = () => ({ signOut: async () => {} });
+export const SignIn = () => React.createElement('p',null,'Synthetic test sign-in');
+export const ClerkProvider = ({children}) => children;
+`;
+const server = await createServer({
+  configFile: false, root: resolve('apps/web'), envDir: resolve('work/ui-test/empty-env'),
+  define: {
+    'import.meta.env.VITE_CLERK_PUBLISHABLE_KEY': JSON.stringify('synthetic-ui-test'),
+    'import.meta.env.VITE_API_URL': JSON.stringify('http://127.0.0.1:8788')
+  },
+  plugins: [{ name: 'synthetic-clerk-test-only', enforce: 'pre',
+    resolveId(id) { if (id === '@clerk/react') return '\0synthetic-clerk'; },
+    load(id) { if (id === '\0synthetic-clerk') return fixture; }
+  }],
+  server: { host: '127.0.0.1', port: 5174, strictPort: true }
+});
+let browser;
+try {
+  await server.listen();
+  browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage({ viewport: { width: 1440,height: 1100 } });
+  const errors = [];
+  page.on('pageerror',error=>errors.push(error.message));
+  page.on('dialog',async dialog => { errors.push('Unexpected native dialog: '+dialog.type()); await dialog.dismiss(); });
+  let drafts = [];
+  let failedSave = false;
+  let conflictOnce = false;
+  let delayStudio = false;
+  await page.route('**/*',async route => {
+    const url = new URL(route.request().url());
+    if (!['127.0.0.1','localhost'].includes(url.hostname)) { await route.abort(); return; }
+    if (!url.pathname.startsWith('/api/')) { await route.continue(); return; }
+    const path = url.pathname;
+    const method = route.request().method();
+    let result = {};
+    let status = 200;
+    if (path === '/api/organizations') result = { organizations: [
+      {id:'org-studio',name:'The Creative Studio',role:'owner'}, {id:'org-other',name:'Second workspace',role:'member'}
+    ] };
+    else if (path.endsWith('/connections')) result = { connections: [
+      { id:'sample-instagram',provider:'instagram',status:'mock' },{id:'sample-linkedin',provider:'linkedin',status:'mock'}
+    ] };
+    else if (path.endsWith('/drafts') && method === 'GET') {
+      result = { drafts: path.includes('org-studio') ? drafts : [] };
+      if (delayStudio && path.includes('org-studio')) await new Promise(r=>setTimeout(r,500));
+    } else if (path.endsWith('/drafts') && method === 'POST') {
+      if (failedSave) { status = 500; result = { error:'Synthetic failure' }; }
+      else {
+        const input = route.request().postDataJSON();
+        drafts.push({ ...input,id:'draft-1',provider:'instagram',status:'draft',version:1 });
+        result = { draft: drafts.at(-1) };
+      }
+    } else if (path.endsWith('/drafts/draft-1') && method === 'PATCH') {
+      if (conflictOnce) { conflictOnce = false; status=404; result={ error:'Resource unavailable' }; }
+      else { const input=route.request().postDataJSON(); drafts[0]={ ...drafts[0],...input,version:2 }; result={draft:drafts[0]}; }
+    } else if (path.endsWith('/drafts/draft-1') && method === 'DELETE') { drafts=[]; result={deleted:true}; }
+    else if (path.endsWith('/preview')) result={preview:{status:'not-published'}};
+    else if (path.endsWith('/members')) result={members:[{user_id:'user_fixture',role:'owner',status:'active'}]};
+    else if (path.endsWith('/audits')) result={events:[]};
+    else { status=404; result={error:'Not found'}; }
+    await route.fulfill({status,contentType:'application/json',body:JSON.stringify(result),
+      headers:{'access-control-allow-origin':'http://127.0.0.1:5174'}});
+  });
+  const checks=[];
+  const check = name => { checks.push(name); console.log('PASS '+name); };
+  await page.goto('http://127.0.0.1:5174');
+  await page.getByRole('heading',{name:'The Creative Studio',exact:true}).waitFor();
+  await page.getByRole('button',{name:'New draft',exact:true}).waitFor();
+  assert.equal(await page.locator('.wordmark img').evaluate(img=>img.complete && img.naturalWidth>0),true);
+  assert.equal(await page.getByRole('button',{name:'Connect Instagram — coming next'}).isDisabled(),true);
+  check('Brand asset loads; Instagram clearly disabled');
+  await page.screenshot({path:'work/ui-test/desktop.png',fullPage:true});
+  await page.getByRole('button',{name:'New draft',exact:true}).click();
+  const dialog=page.getByRole('dialog');
+  assert.equal(await dialog.isVisible(),true);
+  await page.getByLabel('Draft title',{exact:true}).fill('A thoughtful launch');
+  await page.getByLabel('Caption',{exact:true}).fill('మన ఆలోచనలకు కొత్త ప్రారంభం. A new beginning.');
+  assert.equal(await page.getByRole('button',{name:'Save draft',exact:true}).isEnabled(),true);
+  for (let i=0;i<10;i++) {
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(()=>Boolean(document.activeElement?.closest('dialog'))),true);
+  }
+  check('Labelled editor supports Unicode and keyboard focus containment');
+  await page.screenshot({path:'work/ui-test/editor.png'});
+  failedSave=true;
+  await page.getByRole('button',{name:'Save draft',exact:true}).click();
+  await dialog.getByRole('alert').waitFor();
+  assert.match(await page.getByLabel('Caption',{exact:true}).inputValue(),/కొత్త/);
+  failedSave=false;
+  await page.getByRole('button',{name:'Save draft',exact:true}).click();
+  await dialog.waitFor({state:'hidden'});
+  await page.getByRole('heading',{name:'A thoughtful launch'}).waitFor();
+  check('Failed save preserves input; retry creates draft');
+  await page.getByRole('button',{name:'Edit',exact:true}).click();
+  await page.getByLabel('Draft title',{exact:true}).fill('Revised launch');
+  conflictOnce=true;
+  await page.getByRole('button',{name:'Save draft',exact:true}).click();
+  await dialog.getByRole('alert').waitFor();
+  assert.equal(await page.getByLabel('Draft title',{exact:true}).inputValue(),'Revised launch');
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({state:'hidden'});
+  assert.equal(await page.getByRole('button',{name:'Edit',exact:true}).evaluate(el=>el===document.activeElement),true);
+  check('Conflicting edit preserves text; Escape restores focus');
+  await page.getByRole('button',{name:'Preview',exact:true}).click();
+  await page.getByText('MOCK PREVIEW',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Close preview',exact:true}).click();
+  await page.getByRole('button',{name:'Delete',exact:true}).click();
+  await page.getByRole('button',{name:'Cancel',exact:true}).click();
+  assert.equal(drafts.length,1);
+  await page.getByRole('button',{name:'Delete',exact:true}).click();
+  await page.getByRole('button',{name:'Delete draft',exact:true}).click();
+  await dialog.waitFor({state:'hidden'});
+  assert.equal(drafts.length,0);
+  check('Mock preview and explicit delete/cancel work without browser prompts');
+
+  for (const width of [390,768]) {
+    await page.setViewportSize({width,height:1000});
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    await page.getByRole('button',{name:'New draft',exact:true}).click();
+    await page.getByLabel('Draft title',{exact:true}).fill('Mobile draft');
+    await page.getByLabel('Caption',{exact:true}).fill('A short caption.');
+    assert.equal(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth),true);
+    if(width===390) await page.screenshot({path:'work/ui-test/mobile-editor.png'});
+    await page.keyboard.press('Escape');
+    if(width===390) await page.screenshot({path:'work/ui-test/mobile.png',fullPage:true});
+  }
+  check('390px mobile and 768px tablet layouts and editor have no horizontal overflow');
+  await page.getByLabel('Choose organization').selectOption('org-other');
+  await page.getByRole('heading',{name:'Second workspace',exact:true}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'New draft',exact:true}).count(),0);
+  assert.equal(await page.getByRole('button',{name:'Members',exact:true}).count(),0);
+  delayStudio=true;
+  await page.getByLabel('Choose organization').selectOption('org-studio');
+  await page.getByLabel('Choose organization').selectOption('org-other');
+  await page.waitForTimeout(650);
+  assert.equal(await page.getByRole('heading',{name:'Second workspace',exact:true}).isVisible(),true);
+  assert.equal(await page.locator('.draft-card').count(),0);
+  check('Member UI permissions and stale organization response protection');
+
+  await page.setViewportSize({width:1440,height:600});
+  const topbar = page.locator('.topbar');
+  await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
+  await page.waitForFunction(()=>scrollY>150);
+  assert.equal(await topbar.evaluate(el=>el.getBoundingClientRect().top),0);
+  assert.equal(await topbar.evaluate(el=>el.classList.contains('scrolled')),true);
+  assert.equal(await page.getByRole('button',{name:'Sign out',exact:true}).isVisible(),true);
+  await page.evaluate(()=>window.scrollTo(0,0));
+  check('Header stays pinned and visible while scrolling');
+
+  await page.setViewportSize({width:1440,height:1100});
+  const toggle = page.getByRole('switch',{name:'Dark mode'});
+  assert.equal(await toggle.getAttribute('aria-checked'),'false');
+  const lightBackground = await page.evaluate(()=>getComputedStyle(document.body).backgroundColor);
+  await toggle.click();
+  assert.equal(await toggle.getAttribute('aria-checked'),'true');
+  assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),'dark');
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('.wordmark img')).filter==='invert(1)');
+  assert.notEqual(await page.evaluate(()=>getComputedStyle(document.body).backgroundColor),lightBackground);
+  await page.reload();
+  await page.getByRole('heading',{name:'The Creative Studio',exact:true}).waitFor();
+  await page.getByRole('heading',{name:'Connections',exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),'dark');
+  await page.waitForTimeout(300);
+  await page.screenshot({path:'work/ui-test/desktop-dark.png',fullPage:true});
+  await page.evaluate(()=>window.scrollTo(0,500));
+  await page.waitForTimeout(300);
+  await page.screenshot({path:'work/ui-test/desktop-dark-scrolled.png'});
+  await page.evaluate(()=>window.scrollTo(0,0));
+  await page.setViewportSize({width:390,height:1000});
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await page.screenshot({path:'work/ui-test/mobile-dark.png',fullPage:true});
+  await page.setViewportSize({width:1440,height:1100});
+  await toggle.press('Enter');
+  assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),'light');
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('.wordmark img')).filter==='none');
+  check('Light/dark switch is keyboard accessible, persists, and inverts the logo');
+  assert.deepEqual(errors,[]);
+  check('No browser dialogs, uncaught errors, external service calls or real credentials');
+  await writeFile('work/ui-test/results.json',JSON.stringify({mode:'synthetic authentication and API fixtures',checks},null,2));
+} finally {
+  await browser?.close();
+  await server.close();
+}

@@ -11,20 +11,30 @@ npm run check
 npm run dev
 ```
 
-In a second terminal run `npm run smoke`. Health: http://127.0.0.1:8788/health.
-The MCP endpoint is http://127.0.0.1:8788/mcp. VS Code's workspace MCP configuration points only there; start the server manually and review its two tools when connecting.
+Configure Clerk and the local D1 migration as described in [local setup](docs/local-setup.md), then
+start `npm run web:dev` in a second terminal. Health: http://127.0.0.1:8788/health. The MCP endpoint
+is http://127.0.0.1:8788/mcp. VS Code's workspace MCP configuration points only there; review its two
+authorized mock tools when connecting. `npm run smoke` requires a local bearer token and organization ID.
 
-## What works
+## M2 local increment
+The WebC studio UI and an Instagram read-only OAuth foundation are implemented and tested with
+synthetic data. Live OAuth remains disabled; profile consent does not authorize post analysis.
+See [M2 plan and readiness](docs/m2-instagram.md) for exact scope, sources and activation gates.
+
+## What works locally
 - npm workspaces with strict TypeScript and pinned MCP SDK v2 packages.
-- Stateless MCP HTTP handler running in local Cloudflare Workers.
-- Synthetic tenant-scoped connection listing and post-text preview.
-- Tests for authorization boundaries, input validation, OAuth transaction binding, the disabled Code Mode boundary and HTTP restrictions.
+- Stateless MCP HTTP handler running in local Cloudflare Workers; `/mcp` verifies Clerk development JWTs.
+- Local D1 schema and parameterized, tenant-scoped organization, membership, draft and audit operations.
+- WebC-branded Clerk UI with accessible forms and membership-aware organization, mock connection, draft, member and audit views.
+- Synthetic tenant-scoped connection listing and post-text preview; publishing remains disabled.
+- Generated-key authentication tests and isolated Miniflare D1 isolation, role, revocation and audit tests.
 - Shared instructions for Codex and GitHub Copilot; workspace tasks for checks and development.
 
 ## What is deliberately unfinished
-Real identity, tenant memberships, OAuth, token storage, database access, durable audits, publishing,
-scheduling, a model-backed agent loop, and the customer web interface are future milestones.
-The local principal is a fixed development fixture, not authentication.
+Clerk development-instance configuration and browser sign-in still require manual acceptance. Live
+provider OAuth, production credential lifecycle, approvals, publishing, scheduling, a model-backed agent loop, production
+deployment and operational controls remain future milestones.
+The fixed M0 principal exists only behind an explicit loopback test flag; local mode requires authentication.
 Code Mode does not execute code. It has a typed broker and a disabled entry point.
 Nothing connects LinkedIn, Instagram, Cloudflare accounts or Resend.
 
@@ -32,7 +42,7 @@ Nothing connects LinkedIn, Instagram, Cloudflare accounts or Resend.
 ```text
 apps/
   mcp-server/          Working local Worker and MCP tools
-  web/                Reserved customer interface boundary
+  web/                Minimal authenticated local workspace
   control-api/        Reserved identity/OAuth/approval boundary
 packages/
   security/           Policy checks; local identity and OAuth test fixtures
@@ -48,10 +58,11 @@ tests/                Policy and HTTP tests
 ## Commands
 | Command | Purpose |
 | --- | --- |
-| `npm run check` | Configuration checks, TypeScript, tests, local Worker bundle |
-| `npm run dev` | Loopback-only Worker on port 8788 |
-| `npm run smoke` | Real SDK client talking to the running local Worker |
-| `npm run build` | Wrangler dry run; writes a local bundle, no upload |
+| `npm run check` | Boundaries, TypeScript, unit/integration tests, Worker and web builds |
+| `npm run dev` | Loopback-only Worker and local D1 on port 8788 |
+| `npm run web:dev` | Clerk UI on loopback port 5173 |
+| `npm run smoke` | Authenticated SDK client talking to the running local Worker; needs local token/org env |
+| `npm run build` | Wrangler and Vite local builds; no upload |
 | `npm run licenses` | Generate a license inventory from package-lock.json |
 
 No deployment, publication or push script is provided. The private GitHub repository is

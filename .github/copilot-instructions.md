@@ -24,3 +24,36 @@ Read README.md, docs/architecture.md, docs/security.md and docs/milestones.md be
 - Required check: npm run check (boundary checks, typecheck, tests, local bundle)
 - Integration check: npm run smoke while the local server is running.
 - Report what changed, tests actually run, known limitations and next milestone. Do not describe mocks or design documents as production security.
+
+## Shared checkpoint protocol — Codex and GitHub Copilot
+
+Before every work session, read docs/M2_IMPLEMENTATION_BRIEF.md and all three
+docs/agent-handoff files: CURRENT_STATE.md, TASK_TRACKER.md and DECISIONS.md.
+Inspect the current branch, git status and relevant uncommitted code; treat checkpoint claims
+as evidence to verify, not proof that changes were committed or tests still pass.
+
+- CURRENT_STATE.md: latest checkpoint ID/date/agent, active task, verified working behavior,
+  changed files, actual checks with results, blockers/approval gates, and the exact next step.
+- TASK_TRACKER.md: stable task IDs, dependencies, acceptance criteria, evidence and status.
+  Use NOT_STARTED, IN_PROGRESS, DONE or BLOCKED. DONE requires its stated acceptance evidence;
+  distinguish tested foundations from live provider acceptance.
+- DECISIONS.md: dated, append-only decisions with context, rationale, consequences and sources.
+  Supersede an outdated decision with a new entry; preserve its history.
+
+Claim the next unfinished task in the tracker before implementation. After each meaningful increment,
+save the code, run relevant checks, and update CURRENT_STATE and TASK_TRACKER with the same checkpoint ID.
+Record new design decisions in DECISIONS when applicable. Record failed, skipped and not-run checks
+honestly; never carry forward an older pass as a new run. Include exact commands and actionable next steps.
+Run npm run check before handoff and record its actual result. If interrupted, leave an IN_PROGRESS
+checkpoint with partial work and the next verification action; do not invent completion.
+
+Preserve all existing uncommitted work, including Copilot's approved responsive UI, theme and branding.
+Re-read touched files before edits if another agent may have changed them; coordinate through these
+documents and do not overwrite another agent's work or reset/clean the working tree.
+Keep these two instruction files byte-for-byte identical. Preserve the instruction-drift assertion
+in scripts/check-boundaries.mjs; do not bypass or weaken it to make checks pass.
+
+No credentials, codes, tokens, cookies, customer data or raw request bodies belong in checkpoints.
+Do not commit, push, merge, deploy, create a public tunnel, register provider apps or install/use real
+credentials without explicit owner approval. A blocked live action does not block authorized local tests.
+Follow docs/M2_IMPLEMENTATION_BRIEF.md for M2; never mark M2 complete without its live acceptance criteria.

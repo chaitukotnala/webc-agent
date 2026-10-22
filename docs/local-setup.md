@@ -13,16 +13,35 @@ use npm.cmd with the same arguments. Dependencies use the public registry and re
 Lifecycle scripts are disabled by project configuration; Wrangler/esbuild rely on packaged platform binaries.
 If installation fails, investigate the exact missing binary rather than globally allowing lifecycle scripts.
 
-Use Terminal > Run Task > WebC: Local MCP server. It starts loopback port 8788.
-Then run WebC: Smoke test running server in another terminal.
-If the port is busy, stop the other local instance you own; do not kill unrelated processes.
+For M1 local authentication:
 
-The optional .vscode/mcp.json entry connects to this already-running local server.
-Review the MCP tool list before trusting it: connections_list and posts_preview only.
-No credentials are requested and no OAuth login appears. Stop with Ctrl+C when finished.
+1. Copy `apps/mcp-server/.dev.vars.example` to the ignored
+   `apps/mcp-server/.dev.vars` and enter only Clerk **development** instance values.
+2. Copy `apps/web/.env.example` to ignored `apps/web/.env` and enter the development publishable key.
+3. Configure the Clerk development JWT template `webc-api` with audience
+   `http://127.0.0.1:8788`. The Clerk issuer, JWT public PEM key and template audience must match
+   the Worker values. Do not put a Clerk secret key in either file.
+4. Apply the local migration with
+   `npx wrangler d1 migrations apply webc-agent-local --local --config apps/mcp-server/wrangler.json`.
+5. Start `npm run dev` in one terminal and `npm run web:dev` in another.
+6. Sign in at `http://127.0.0.1:5173`, create an organization, and check role-limited views.
+
+The local Worker accepts application and MCP requests only at loopback port 8788. It checks Clerk
+bearer tokens and active D1 membership. Never expose it through a tunnel or deploy this config.
+If the port is busy, stop only the other local instance you own; do not kill unrelated processes.
+
+`npm run smoke` requires `SMOKE_BEARER_TOKEN` and `SMOKE_ORGANIZATION_ID` from a configured local
+Clerk development session. Keep the short-lived token in the process environment only; do not paste
+it into source, docs or command history. Automated tests use generated synthetic RSA keys and isolated
+Miniflare D1 databases instead.
+
+The optional `.vscode/mcp.json` entry connects to the already-running local MCP server. The tools
+remain `connections_list` and `posts_preview`; both now require an authorized organization selector.
+They return synthetic data only. Stop each local process with Ctrl+C when finished.
 
 Codex reads the repository AGENTS.md. This scaffold does not change the user's global Codex MCP settings.
-An HTTP client may use the same local /mcp URL; production authentication is not available.
+An HTTP MCP client may use the same local `/mcp` URL with a Clerk development bearer token.
+Production authentication and deployment are not configured.
 
 Git uses main and the private remote https://github.com/chaitukotnala/webc-agent.git.
 The owner authorized repository creation and the initial push on 2026-10-22.

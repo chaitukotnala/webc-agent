@@ -23,6 +23,11 @@ export function listConnections(principal: Principal) {
   return fixtures.filter(row => row.tenantId === principal.tenantId)
     .map(({ id, provider, status }) => ({ id, provider, status }));
 }
+export function listMockConnections(principal: Principal) {
+  authorize(principal, principal.tenantId, 'connections:read');
+  return fixtures.filter(row => row.tenantId === 'demo-tenant')
+    .map(({ provider, status }) => ({ id: `sample-${provider}`, provider, status }));
+}
 export function previewPost(principal: Principal, input: unknown) {
   authorize(principal, principal.tenantId, 'posts:preview');
   const parsed = previewSchema.parse(input);
@@ -33,3 +38,4 @@ export interface ProviderAdapter {
   readonly provider: PreviewInput['provider'];
   preview(principal: Principal, input: PreviewInput): ReturnType<typeof previewPost>;
 }
+export { MetaInstagramAdapter, INSTAGRAM_SCOPE, type InstagramConfig, type InstagramProfile, type InstagramReadAdapter } from './instagram.ts';

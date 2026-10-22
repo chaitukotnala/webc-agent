@@ -1,12 +1,34 @@
 import { localPrincipal } from '@aiwebc/security';
-import { createHandler } from './server.ts';
+import { authenticate, HttpError, type Identity } from '@aiwebc/identity';
+import type { D1Database } from '@cloudflare/workers-types';
+import { handleApiRequest } from './api.ts';
+import { loadInstagramSetup, type InstagramEnv } from './instagram-config.ts';
+import { handleInstagramCallbackRedirect } from './instagram-routes.ts';
+import { createAuthenticatedHandler, createHandler } from './server.ts';
 
-export interface Env { APP_ENV?: string }
-const allowedOrigins = new Set(['http://127.0.0.1:8788', 'http://localhost:8788']);
-const maxBodyBytes = 16_384;
-function json(body: unknown, status: number): Response {
-  return Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
+export interface Env extends InstagramEnv {
+  APP_ENV?: string;
+  ALLOW_TEST_IDENTITY?: string;
+  CLERK_JWT_KEY?: string;
+  CLERK_ISSUER?: string;
+  CLERK_AUDIENCE?: string;
+  DB?: D1Database;
 }
+
+const allowedOrigins = new Set([
+  'http://127.0.0.1:8788',
+  'http://localhost:8788',
+  'http://127.0.0.1:5173',
+  'http://localhost:5173'
+]);
+const maxBodyBytes = 16_384;
+
+function json(body: unknown, status: number, headers?: HeadersInit): Response {
+  const responseHeaders = new Headers(headers);
+  responseHeaders.set('cache-control', 'no-store');
+  return Response.json(body, { status, headers: responseHeaders });
+}
+
 async function boundedBody(request: Request): Promise<Uint8Array> {
   const reader = request.body?.getReader();
   if (!reader) return new Uint8Array();
@@ -17,51 +39,139 @@ async function boundedBody(request: Request): Promise<Uint8Array> {
       const { value, done } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > maxBodyBytes) { await reader.cancel(); throw new Error('Body too large'); }
+      if (size > maxBodyBytes) {
+        await reader.cancel();
+        throw new HttpError(413, 'Request body rejected');
+      }
       chunks.push(value);
     }
-  } finally { reader.releaseLock(); }
+  } finally {
+    reader.releaseLock();
+  }
   const body = new Uint8Array(size);
   let offset = 0;
-  for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.byteLength; }
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
   return body;
 }
+
+function corsHeaders(origin: string | null): Headers {
+  const headers = new Headers();
+  if (origin && allowedOrigins.has(origin)) {
+    headers.set('access-control-allow-origin', origin);
+    headers.set('access-control-allow-methods', 'GET, POST, PATCH, DELETE, OPTIONS');
+    headers.set('access-control-allow-headers', 'authorization, content-type');
+    headers.set('access-control-max-age', '600');
+    headers.set('vary', 'Origin');
+  }
+  return headers;
+}
+
+function responseWithCors(response: Response, origin: string | null): Response {
+  const headers = new Headers(response.headers);
+  for (const [key, value] of corsHeaders(origin)) headers.set(key, value);
+  headers.set('cache-control', 'no-store');
+  return new Response(response.body, { status: response.status, headers });
+}
+
+function isTestIdentityEnabled(env: Env, url: URL): boolean {
+  return env.APP_ENV === 'test' && env.ALLOW_TEST_IDENTITY === 'true' &&
+    (url.hostname === '127.0.0.1' || url.hostname === 'localhost');
+}
+
+async function resolveIdentity(request: Request, env: Env, url: URL,
+  extraParties: readonly string[]): Promise<Identity | null> {
+  if (isTestIdentityEnabled(env, url)) return null;
+  return authenticate(request, env, extraParties);
+}
+
+function createSafeRequest(request: Request, body: Uint8Array): Request {
+  const headers = new Headers(request.headers);
+  headers.delete('content-length');
+  headers.delete('transfer-encoding');
+  const init: RequestInit = { method: request.method, headers };
+  if (request.method !== 'GET' && request.method !== 'HEAD')
+    init.body = new TextDecoder().decode(body);
+  return new Request(request.url, init);
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    // This fail-closed local harness must be replaced, not enabled remotely.
-    if (env.APP_ENV !== 'local' || !allowedOrigins.has(url.origin))
+    const testIdentityEnabled = isTestIdentityEnabled(env, url);
+    const instagram = await loadInstagramSetup(env);
+    // Opt-in only: a complete Instagram config adds exactly its HTTPS redirect origin (same-origin deployment).
+    const appOrigin = instagram.status === 'ready' ? instagram.runtime.origin : null;
+    if ((!testIdentityEnabled && env.APP_ENV !== 'local') ||
+        (!['http://127.0.0.1:8788', 'http://localhost:8788'].includes(url.origin) && url.origin !== appOrigin))
       return json({ error: 'Local prototype only' }, 403);
+
     const host = request.headers.get('host');
     if (host && host !== url.host) return json({ error: 'Invalid host' }, 403);
+    if (instagram.status === 'ready' && url.origin === instagram.runtime.origin &&
+        url.pathname === instagram.runtime.callbackPath)
+      return handleInstagramCallbackRedirect(request, instagram.runtime, Date.now());
     const origin = request.headers.get('origin');
-    if (origin !== null && !allowedOrigins.has(origin)) return json({ error: 'Invalid origin' }, 403);
-    if (request.headers.has('x-tenant-id') || request.headers.has('authorization'))
-      return json({ error: 'Use local fixtures; external identity is not implemented' }, 403);
+    if (origin !== null && !allowedOrigins.has(origin) && origin !== appOrigin)
+      return json({ error: 'Invalid origin' }, 403);
+    if (testIdentityEnabled && request.headers.has('authorization'))
+      return json({ error: 'Test identity does not accept bearer tokens' }, 403);
+    if (request.headers.has('x-tenant-id')) return json({ error: 'Invalid tenant selector' }, 403);
     if (url.pathname === '/health' && request.method === 'GET')
-      return json({ status: 'ok', mode: 'local-mock', codeMode: 'disabled' }, 200);
-    if (url.pathname !== '/mcp') return json({ error: 'Not found' }, 404);
-    if (request.method !== 'POST') return json({ error: 'POST required' }, 405);
-    if (request.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json')
-      return json({ error: 'JSON required' }, 415);
+      return json({ status: 'ok', mode: testIdentityEnabled ? 'test' : 'local-mock', codeMode: 'disabled' }, 200);
+
+    const apiRoute = url.pathname === '/api' || url.pathname.startsWith('/api/');
+    const routeError = (body: unknown, status: number) => {
+      const response = json(body, status);
+      return apiRoute ? responseWithCors(response, origin) : response;
+    };
+    if (apiRoute && request.method === 'OPTIONS')
+      return new Response(null, { status: 204, headers: corsHeaders(origin) });
+    if (!apiRoute && url.pathname !== '/mcp') return routeError({ error: 'Not found' }, 404);
+    if (apiRoute && !['GET', 'POST', 'PATCH', 'DELETE'].includes(request.method))
+      return routeError({ error: 'Method not allowed' }, 405);
+    if (!apiRoute && request.method !== 'POST') return routeError({ error: 'POST required' }, 405);
+    if (request.method !== 'GET' &&
+        request.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json')
+      return routeError({ error: 'JSON required' }, 415);
+
     let body: Uint8Array;
-    try { body = await boundedBody(request); }
-    catch { return json({ error: 'Request body rejected' }, 413); }
-    // Do not retain caller-controlled framing after reading a bounded body.
-    const headers = new Headers(request.headers);
-    headers.delete('content-length');
-    headers.delete('transfer-encoding');
-    const safeRequest = new Request(url, { method: 'POST', headers, body: new TextDecoder().decode(body) });
-    const handler = createHandler(localPrincipal());
     try {
+      body = await boundedBody(request);
+    } catch (error) {
+      const status = error instanceof HttpError ? error.status : 413;
+      return routeError({ error: 'Request body rejected' }, status);
+    }
+
+    const safeRequest = createSafeRequest(request, body);
+    let handler: ReturnType<typeof createHandler> | ReturnType<typeof createAuthenticatedHandler> | undefined;
+    try {
+      if (apiRoute) {
+        const identity = await resolveIdentity(safeRequest, env, url, appOrigin ? [appOrigin] : []);
+        if (!identity) return responseWithCors(
+          json({ error: 'Test identity is not available for application APIs' }, 403), origin);
+        return responseWithCors(await handleApiRequest(safeRequest, env, identity, { instagram }), origin);
+      }
+
+      if (testIdentityEnabled) {
+        handler = createHandler(localPrincipal());
+      } else {
+        if (!env.DB) throw new HttpError(503, 'Data store is not configured');
+        const identity = await authenticate(safeRequest, env, appOrigin ? [appOrigin] : []);
+        handler = createAuthenticatedHandler(identity, env.DB);
+      }
       const response = await handler.fetch(safeRequest);
-      // Fully buffer local finite responses before disposing per-request handler state.
       const bytes = await response.arrayBuffer();
-      const responseHeaders = new Headers(response.headers);
-      responseHeaders.set('cache-control', 'no-store');
-      return new Response(bytes, { status: response.status, headers: responseHeaders });
-    } catch {
-      return json({ error: 'MCP request failed' }, 500);
-    } finally { await handler.close(); }
+      const headers = new Headers(response.headers);
+      headers.set('cache-control', 'no-store');
+      return new Response(bytes, { status: response.status, headers });
+    } catch (error) {
+      if (error instanceof HttpError) return routeError({ error: error.message }, error.status);
+      return routeError({ error: 'Request failed' }, 500);
+    } finally {
+      if (handler) await handler.close();
+    }
   }
 };

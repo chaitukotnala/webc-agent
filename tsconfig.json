@@ -8,8 +8,10 @@
       "DOM"
     ],
     "types": [
-      "node"
+      "node",
+      "vite/client"
     ],
+    "jsx": "react-jsx",
     "strict": true,
     "noEmit": true,
     "allowImportingTsExtensions": true,
@@ -20,6 +22,7 @@
   },
   "include": [
     "apps/**/*.ts",
+    "apps/**/*.tsx",
     "packages/**/*.ts",
     "tests/**/*.ts",
     "scripts/**/*.ts"

@@ -21,19 +21,23 @@ not text in a prompt or an MCP tool annotation.
 | Supply-chain risk | Pinned lockfile, lifecycle scripts disabled, license inventory, reviewed dependency upgrades |
 | Browser-origin attacks | Loopback binding and strict Host/Origin validation locally; production CORS/CSRF and TLS review |
 
-## Implemented
-Exact local URL allowlist, Origin/Host checks, no wildcard CORS, body limit of 16 KiB even without a
-Content-Length header, JSON content type, no caller-selected identity, strict preview schema,
-tenant-scoped fixture listing, role/scope checks, disabled publication, disabled code execution.
-Errors do not include request bodies or provider data. Code Mode broker snapshots principal capabilities
-and counts every attempted tool invocation against its call budget.
-Instruction parity and configuration checks reduce accidental changes; they are not security scanners.
+## Implemented in the local prototype
+Loopback-only Worker URL and Host checks, bounded 16 KiB request bodies, JSON content type, exact
+development CORS origins, bearer-only Clerk signature/issuer/audience/party/time/session verification,
+no caller-selected identity, D1 active-membership checks, parameterized tenant-scoped queries, role gates,
+composite tenant foreign keys, database-level last-owner guards, draft/audit batching, strict preview
+validation, disabled publication and disabled code execution. Automated tests use generated synthetic
+keys, synthetic users and isolated local D1 databases.
+
+These controls have not been deployed or externally security-tested. The local fixed principal can only
+be enabled by the explicit test flag and is loopback-restricted. The Clerk browser flow still requires
+manual setup and acceptance.
 
 ## Required before real users
-Transport authentication, database isolation, protected resource metadata and challenge handling,
-secure sessions, durable OAuth state, vault/key management, audits, approval/idempotency state machines,
-rate limits, quotas, request deadlines and abuse monitoring. Implement log redaction and verify failure
-paths. Keep audit metadata separate from sensitive content and define retention/deletion policies.
+Production host/origin/CORS policy, secrets and key rotation, backups and restore, migration operations,
+rate limits, quotas, request deadlines, abuse monitoring, verified logging/redaction, retention/deletion
+controls, incident runbooks, consent/approval/idempotency state machines for provider actions, and
+external security review. Define and test deployment-specific transport authentication and failure paths.
 
 For MCP, follow the current authorization specification and token security requirements. Keep issuer
 discovery constrained and do not fetch arbitrary client metadata URLs without SSRF defenses.
@@ -50,3 +54,20 @@ has certified this scaffold. Future deployment requires the milestone gates, not
 Define owners for credential revocation, tenant suspension, job cancellation and incident communication.
 Test rollback and restore in isolated staging. Audit administrative access and membership changes.
 Do not send logs or customer data to external systems without an explicit approved data policy.
+
+## M2 local foundation — 2026-10-22
+
+See [M2 security/readiness](m2-instagram.md). Current implementation adds conditional D1 OAuth state
+consumption, profile-v1 consent, tenant-bound AES-GCM credentials, owner/admin gates, bounded official
+endpoints, per-tenant attempt budgets and redacted audit intent. All provider tests use synthetic
+responses. There are no live OAuth routes or configured provider credentials.
+
+The threat table above is a target design, not a claim that PKCE, a KMS, rotation, provider revocation,
+secure browser callbacks or production operations have been implemented. Those remain activation gates.
+
+## Browser binding follow-up
+
+The M2 service now requires a separate per-attempt browser proof, stored as a hash and checked
+atomically with OAuth state. See docs/m2-instagram.md and agent-handoff/DECISIONS.md D004.
+This is tested internal callback validation, not an enabled authenticated HTTPS callback, completed
+PKCE/code-injection review, or live provider acceptance. No production or loopback policy was relaxed.

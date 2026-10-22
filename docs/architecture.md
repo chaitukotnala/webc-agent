@@ -1,5 +1,6 @@
 # Architecture
-Status: milestone 0 is runnable. Everything labeled planned below is a design boundary.
+Status: M0 is runnable; M1 identity and tenancy are implemented locally pending Clerk development-instance
+acceptance. Nothing here is a production deployment.
 
 MCP exposes typed tools; it does not grant access to LinkedIn or Instagram. WebC must separately
 authenticate its own user, resolve their organization membership, obtain provider consent, and enforce policy.
@@ -7,9 +8,9 @@ A future model can suggest actions, but only server-side code can authorize them
 
 ```mermaid
 flowchart LR
-  UI["Customer web app (planned)"] --> API["Identity / tenant / OAuth control API (planned)"]
+  UI["Clerk customer web app (local M1)"] --> API["Authenticated Worker API + D1"]
   Host["MCP host"] --> Gateway["MCP gateway"]
-  API --> Policy["Shared policy"]
+  API --> Policy["D1 membership and role gates"]
   Gateway --> Policy
   Agent["Agent orchestrator (planned)"] --> Policy
   Agent -. optional .-> Sandbox["Isolated Code Mode (disabled)"]
@@ -23,11 +24,12 @@ flowchart LR
 ```
 
 ## Implemented local slice
-One Worker accepts local POST requests at /mcp using MCP SDK 2.3.1's createMcpHandler.
-It creates a fresh server per request, uses an immutable demo principal, and returns only mock data.
-No cross-request transport session stores identity. The SDK's stateless compatibility supports older
-clients as well as its current protocol. The local route intentionally does not expose long-lived SSE.
-A health response identifies the service as local-mock.
+One Worker accepts local POST requests at `/mcp` using MCP SDK 2.3.1's `createMcpHandler` and exposes
+the `/api` organization, draft, membership and audit routes. Normal local requests require a Clerk
+development bearer JWT verified with the pinned backend SDK. Each sensitive operation queries current
+D1 membership. The MCP handler is stateless; identity is re-verified for each HTTP request and
+organization membership is rechecked for each tool. The tools return mock data and cannot publish.
+The M0 demo identity is available only with explicit loopback test-only configuration.
 
 ## Planned deployment boundaries
 - Web app: session UX, connection state, drafts, explicit action approvals and audit history.
@@ -37,7 +39,8 @@ A health response identifies the service as local-mock.
 - Integration packages: schemas and capability registry per provider; no general URL fetch tool.
 - Job layer: execute approved actions with per-tenant quotas, provider rate limits and retry discipline.
 - Credential broker: decrypt only for the selected tenant/connection/action. Tokens never enter model context.
-- Data layer: decide D1 versus managed Postgres in an ADR after tenancy/query requirements.
+- Local M1 data layer: D1 with explicit tenant predicates and composite keys; decide whether to keep D1
+  or use managed Postgres for production in a separate ADR.
   D1 requires explicit tenant predicates; it must not be treated as if it provided Postgres RLS.
   Durable Objects may coordinate jobs and approval transitions. KV is not authoritative for atomic consumption.
 
@@ -55,3 +58,11 @@ a reconciliation state instead of retrying a publish blindly.
 Use immutable tenant IDs, connection IDs and request IDs. Key caches, queues, storage, rate limits and
 deduplication by tenant. Enforce limits at ingress and execution. Cost accounting covers model tokens,
 tool calls, storage and provider requests. Isolate staging resources from all production services.
+
+## M2 foundation increment
+
+The studio uses the existing AIWebC logo and accessible in-app forms. The internal Instagram service
+uses additive D1 tables and typed fixed-endpoint adapters; it is deliberately not constructed by
+application or MCP routes. The readiness endpoint is authenticated and owner/admin gated. All existing
+M1 application routes and M0/M1 MCP behavior remain. See [M2 plan](m2-instagram.md) for implementation,
+pending browser callback/credential lifecycle gates and the separate opt-in analysis design.

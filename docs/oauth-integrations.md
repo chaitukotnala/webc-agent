@@ -1,5 +1,7 @@
 # OAuth and integration boundaries
-Status: mock adapters only. MCP compatibility is not provider permission.
+Status: M2 Instagram read-only foundation implemented; application routes remain mock-only.
+See [M2 implementation, official sources and activation gates](m2-instagram.md).
+MCP compatibility is not provider permission.
 
 ## Capability decisions
 | Provider | Planned initial capability | Gate before implementation |
@@ -15,7 +17,9 @@ assuming perpetual refresh. [Official LinkedIn flow](https://learn.microsoft.com
 Meta has distinct Instagram Login and Facebook Login flows. Do not mix scope families or assume personal
 accounts are eligible. The official Facebook Login collection describes professional accounts linked
 to a Facebook Page. Direct Meta documentation returned HTTP 429 during this task; confirm the intended
-Instagram Login flow and exact permissions before enabling any adapter.
+Instagram Login flow and exact permissions before enabling live access. The current M2 foundation
+selects Instagram Login with instagram_business_basic, verified against indexed official documentation;
+see m2-instagram.md for the dated evidence and remaining live verification.
 [Meta's official workspace](https://www.postman.com/meta/instagram/overview) ·
 [Facebook Login collection](https://www.postman.com/meta/instagram/folder/u4g5a2a/instagram-api-with-facebook-login)
 

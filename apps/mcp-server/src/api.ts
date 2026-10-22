@@ -1,0 +1,158 @@
+import { AccessDenied } from '@aiwebc/security';
+import { Store, type DraftInput, type Role } from '@aiwebc/data';
+import { HttpError, type Identity } from '@aiwebc/identity';
+import { listMockConnections, previewPost } from '@aiwebc/integrations';
+import type { D1Database } from '@cloudflare/workers-types';
+import type { InstagramSetup } from './instagram-config.ts';
+import { completeInstagramConnection, startInstagramConnection } from './instagram-routes.ts';
+
+export interface ApiEnv { DB?: D1Database }
+export interface ApiOptions { instagram?: InstagramSetup; now?: () => number }
+
+function json(body: unknown, status = 200): Response {
+  return Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function object(value: unknown): Record<string, unknown> {
+  if (!isRecord(value)) throw new HttpError(400, 'Invalid request');
+  return value;
+}
+
+function isRole(value: unknown): value is Role {
+  return value === 'owner' || value === 'admin' || value === 'member';
+}
+
+async function body(request: Request): Promise<Record<string, unknown>> {
+  try { return object(await request.json()); }
+  catch (error) {
+    if (error instanceof HttpError) throw error;
+    throw new HttpError(400, 'Invalid JSON');
+  }
+}
+
+function draftInput(value: Record<string, unknown>): DraftInput {
+  if (Object.keys(value).some(key => key !== 'title' && key !== 'body') ||
+      typeof value.title !== 'string' || typeof value.body !== 'string')
+    throw new HttpError(400, 'Invalid draft');
+  return { title: value.title, body: value.body };
+}
+
+function safeSegment(value: string): string {
+  try {
+    const decoded = decodeURIComponent(value);
+    if (!decoded || decoded.length > 200 || decoded.includes('/') || decoded.includes('\0'))
+      throw new HttpError(400, 'Invalid identifier');
+    return decoded;
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    throw new HttpError(400, 'Invalid identifier');
+  }
+}
+
+function version(value: unknown): number {
+  if (!Number.isSafeInteger(value) || typeof value !== 'number' || value < 1)
+    throw new HttpError(400, 'Invalid draft version');
+  return value;
+}
+
+export async function handleApiRequest(
+  request: Request,
+  env: ApiEnv,
+  identity: Identity,
+  options: ApiOptions = {}
+): Promise<Response> {
+  if (!env.DB) throw new HttpError(503, 'Data store is not configured');
+  const db = env.DB;
+  const store = new Store(env.DB, identity);
+  const url = new URL(request.url);
+  const path = url.pathname.split('/').filter(Boolean).map(safeSegment);
+  const method = request.method;
+
+  try {
+    if (path.length === 2 && path[1] === 'organizations' && method === 'GET') {
+      await store.registerSelf();
+      return json({ organizations: await store.organizations() });
+    }
+    if (path.length === 2 && path[1] === 'organizations' && method === 'POST') {
+      const input = await body(request);
+      if (Object.keys(input).some(key => key !== 'name') || typeof input.name !== 'string')
+        throw new HttpError(400, 'Invalid organization');
+      await store.registerSelf();
+      return json({ organization: await store.createOrganization(input.name) }, 201);
+    }
+    if (path.length < 3 || path[1] !== 'organizations')
+      return json({ error: 'Not found' }, 404);
+
+    const organizationId = path[2]!;
+    await store.registerSelf();
+
+    if (path.length === 4 && path[3] === 'drafts' && method === 'GET')
+      return json({ drafts: await store.drafts(organizationId) });
+    if (path.length === 4 && path[3] === 'drafts' && method === 'POST')
+      return json({ draft: await store.createDraft(organizationId, draftInput(await body(request))) }, 201);
+    if (path.length === 5 && path[3] === 'drafts' && method === 'PATCH') {
+      const input = await body(request);
+      const versionNumber = version(input.version);
+      delete input.version;
+      return json({ draft: await store.updateDraft(organizationId, path[4]!, draftInput(input), versionNumber) });
+    }
+    if (path.length === 5 && path[3] === 'drafts' && method === 'DELETE') {
+      const input = await body(request);
+      if (Object.keys(input).some(key => key !== 'version')) throw new HttpError(400, 'Invalid request');
+      await store.deleteDraft(organizationId, path[4]!, version(input.version));
+      return json({ deleted: true });
+    }
+    if (path.length === 4 && path[3] === 'members' && method === 'GET')
+      return json({ members: await store.members(organizationId) });
+    if (path.length === 4 && path[3] === 'members' && method === 'POST') {
+      const input = await body(request);
+      if (Object.keys(input).some(key => key !== 'userId' && key !== 'role') ||
+          typeof input.userId !== 'string' || !isRole(input.role))
+        throw new HttpError(400, 'Invalid membership');
+      await store.setMember(organizationId, input.userId, input.role);
+      return json({ updated: true });
+    }
+    if (path.length === 5 && path[3] === 'members' && method === 'DELETE') {
+      await store.removeMember(organizationId, path[4]!);
+      return json({ removed: true });
+    }
+    if (path.length === 4 && path[3] === 'audits' && method === 'GET')
+      return json({ events: await store.audits(organizationId) });
+    if (path.length >= 4 && path[3] === 'instagram') {
+      await store.principal(organizationId, 'write');
+      const setup = options.instagram ?? { status: 'disabled' };
+      const now = options.now ?? Date.now;
+      if (path.length === 4 && method === 'GET')
+        return json({ provider: 'instagram',
+          status: setup.status === 'ready' ? 'configured' : setup.status === 'misconfigured' ? 'misconfigured' : 'not-configured',
+          liveOAuthEnabled: setup.status === 'ready',
+          firstAction: 'profile.read', scope: 'instagram_business_basic',
+          postAnalysis: false, multilingualCritique: false, generation: false });
+      // Only a complete server-side configuration reaches the connect routes; profile/disconnect stay closed.
+      if (setup.status === 'ready' && path.length === 5 && method === 'POST' && path[4] === 'start')
+        return await startInstagramConnection(request, await body(request), organizationId, db, identity, setup.runtime, now);
+      if (setup.status === 'ready' && path.length === 5 && method === 'POST' && path[4] === 'callback')
+        return await completeInstagramConnection(request, await body(request), organizationId, db, identity, setup.runtime, now);
+      return json({ error: 'Live Instagram connection is not enabled' }, 503);
+    }
+    if (path.length === 4 && path[3] === 'connections' && method === 'GET') {
+      const principal = await store.principal(organizationId);
+      return json({ connections: listMockConnections(principal) });
+    }
+    if (path.length === 4 && path[3] === 'preview' && method === 'POST') {
+      const principal = await store.principal(organizationId);
+      return json({ preview: previewPost(principal, await body(request)) });
+    }
+    return json({ error: 'Not found' }, 404);
+  } catch (error) {
+    if (error instanceof HttpError)
+      return json({ error: error.message }, error.status);
+    if (error instanceof AccessDenied)
+      return json({ error: 'Forbidden' }, 403);
+    return json({ error: 'Request failed' }, 500);
+  }
+}

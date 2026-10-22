@@ -47,3 +47,57 @@ From the new directory, npm ci --ignore-scripts --no-audit and npm run check bot
 11 tests, TypeScript, boundary checks and local Worker bundle. VS Code switched to the new workspace.
 GitHub's repository page confirmed private visibility for chaitukotnala/webc-agent.
 The existing website directory C:\my apps\AIwebC\AIwebC was not modified.
+
+## M1 continuation verification — 2026-10-22
+
+Checks run after continuing the existing `m1-identity-tenant-isolation` worktree:
+
+| Check | Result |
+| --- | --- |
+| `npm run check:boundaries` | Passed; private workspaces, instruction parity, loopback-only Worker and placeholder local D1 binding verified |
+| `npm run typecheck` | Passed with strict TypeScript, including the React application |
+| `npm test` | 16 passed, 0 failed; includes generated-RSA Clerk token checks, authenticated Worker/API/MCP integration, and isolated Miniflare D1 tenant/role/audit tests |
+| `npm run build` via `npm run check` | Passed; Wrangler dry-run bundle 746.05 KiB / gzip 152.23 KiB, followed by Vite web build |
+| Vite build | Passed; 84 modules transformed, no upload |
+| D1 migration | Applied to isolated Miniflare databases in tests; the initial unsupported `PRAGMA` was removed |
+| `npm run licenses` | Passed; pinned lockfile inventory regenerated, no missing license metadata rows |
+| Live `npm run smoke` | Not run; requires a running configured Worker plus Clerk development bearer token and organization ID |
+| Clerk browser sign-in | Not run; requires owner-provided Clerk development instance and local configuration |
+| Browser interaction/accessibility tests | No browser test suite is configured; manual acceptance is pending |
+| Lint | Not run; no lint script is configured |
+
+These results demonstrate local implementation behavior only. They do not certify production security.
+No real Clerk instance, production D1 database, social account, deployment, push or website resource was
+used or changed. M1 remains pending manual Clerk sign-in, browser/session-expiry and MCP-host acceptance.
+
+## M2 first increment verification — 2026-10-22
+
+The starting working tree contained uncommitted M1 work; it was preserved. Before changes, all 16
+existing tests, boundary checks, TypeScript and Worker/Vite builds passed. No branch reset, commit,
+push or deployment was performed.
+
+| Check | Result |
+| --- | --- |
+| Final npm run check | Passed: boundaries, strict TypeScript, 25 tests (0 failures/skips), Worker dry-run and Vite build |
+| Existing M0/M1 tests | All original 16 retained and passing |
+| New OAuth/security tests | 9 passing: tenant/user/redirect binding, expiry, atomic concurrent replay, consent, roles, revocation, audit rollback, budgets, encryption/AAD/key/tamper failures, provider error redaction, expired/corrupted credentials, disconnect races and disabled routes |
+| Browser acceptance | 8 groups passed with synthetic Clerk/API fixtures: brand/readiness, Unicode/labels/focus containment, failed-save retry, version-conflict retention/Escape/focus restoration, mock preview/delete/cancel, 390px/768px overflow, role/stale-tenant display, no native dialogs or uncaught errors |
+| Visual inspection | Desktop 1440px, mobile 390px and desktop/mobile editor screenshots inspected; screenshots contain synthetic data only |
+| npm run smoke | Passed modern and legacy negotiation/discovery/tenant filtering/preview against isolated workerd/D1 with generated ephemeral signing keys |
+| Smoke isolation | Existing listener on 8788 left untouched; temporary random-port listener uses a test-only origin translation shim and is stopped afterward |
+| Git diff --check | Passed; pre-existing CRLF normalization warnings are informational |
+| Dependencies | No dependencies installed/upgraded; lockfile changes predated this task |
+| Live Clerk, Meta OAuth and provider requests | Not performed; no real credentials used |
+| Provider readiness | Not ready for live enablement; routes fail closed and no provider secret/enable flag was configured |
+| Production/security certification | Not performed or claimed |
+
+Browser testing initially exposed an ambiguous caption accessible name and focus containment/restoration
+issues; these were corrected and the full browser suite passed. The smoke harness initially encountered
+the occupied default port and temporary module-registration issues; the isolated final run passed.
+The existing M1 smoke assertion was corrected to expect sample-linkedin.
+
+Migration 0002 was applied only to disposable test databases. The user's existing local D1 state was
+not migrated or reset. The current mock UI needs no M2 migration to keep functioning. No production
+website, Cloudflare resource, DNS, Resend, provider account or Git remote was modified.
+
+For exact implemented controls and remaining M2 acceptance gates, see [M2 readiness](m2-instagram.md).

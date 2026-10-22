@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import worker from '../apps/mcp-server/src/index.ts';
 
 const base = 'http://127.0.0.1:8788';
-const env = { APP_ENV: 'local' };
+const env = { APP_ENV: 'test', ALLOW_TEST_IDENTITY: 'true' };
 const post = (body: unknown, headers: Record<string, string> = {}) => new Request(base + '/mcp', {
   method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers },
   body: JSON.stringify(body)
@@ -13,7 +13,7 @@ test('remote host and non-local environment are blocked', async () => {
   assert.equal((await worker.fetch(new Request(base + '/health'), {})).status, 403);
   assert.equal((await worker.fetch(new Request(base + '/health'), { APP_ENV: 'production' })).status, 403);
 });
-test('origin, spoofed host, external auth and caller-selected tenant are blocked', async () => {
+test('origin, spoofed host, test bearer auth and caller-selected tenant are blocked', async () => {
   for (const headers of [{ origin: 'https://evil.example' }, { origin: 'null' },
     { host: 'evil.example' }, { 'x-tenant-id': 'other-tenant' }, { authorization: 'Bearer fixture' }]) {
     assert.equal((await worker.fetch(post({}, headers), env)).status, 403);
