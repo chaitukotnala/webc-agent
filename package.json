@@ -23,7 +23,9 @@
     "check": "npm run check:boundaries && npm run typecheck && npm test && npm run build",
     "build": "node scripts/wrangler.mjs build && npm run build --workspace @aiwebc/web",
     "smoke": "node --experimental-strip-types scripts/smoke.ts",
-    "licenses": "node scripts/licenses.mjs"
+    "licenses": "node scripts/licenses.mjs",
+    "staging:prepare": "node scripts/staging.mjs",
+    "staging:migrations": "node scripts/staging-migrations.mjs"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "2.3.1",

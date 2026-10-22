@@ -5,7 +5,7 @@ import { AccessDenied, clearInstagramBrowserCookie, clearInstagramCallbackResult
   sealInstagramCallbackResult, hashInstagramUserId, verifyMetaSignedRequest } from '@aiwebc/security';
 import type { D1Database } from '@cloudflare/workers-types';
 import { INSTAGRAM_DATA_DELETION_PATH, INSTAGRAM_DEAUTHORIZE_PATH, INSTAGRAM_DELETION_STATUS_PATH,
-  type InstagramRuntime } from './instagram-config.ts';
+  type InstagramRuntime, type InstagramProviderRuntime } from './instagram-config.ts';
 import { InstagramService } from './instagram-service.ts';
 
 export const INSTAGRAM_RETURN_PATH = '/?instagram=return';
@@ -173,7 +173,7 @@ const statusPage = (title: string, message: string) => `<!doctype html><html lan
  * contain tenant, connection, user or credential data, and errors are generic.
  */
 export async function handleInstagramProviderRequest(request: Request, url: URL, body: Uint8Array | null,
-  db: D1Database, runtime: InstagramRuntime, now: number): Promise<Response> {
+  db: D1Database, runtime: InstagramProviderRuntime, now: number): Promise<Response> {
   const store = new InstagramProviderStore(db);
   if (url.pathname === INSTAGRAM_DELETION_STATUS_PATH) {
     if (request.method !== 'GET') return providerJson({ error: 'Method not allowed' }, 405);
@@ -198,6 +198,12 @@ export async function handleInstagramProviderRequest(request: Request, url: URL,
     userHash = await hashInstagramUserId(signed.userId);
   } catch { return providerJson({ error: 'Invalid request' }, 400); }
   try {
+    if (!runtime.idsVerified) {
+      await store.observe(url.pathname === INSTAGRAM_DEAUTHORIZE_PATH ? 'deauthorize' : 'data-deletion',
+        userHash, signed.issuedAt, now);
+      // Never acknowledge deletion when the app's ID namespace is unverified. Meta may retry.
+      return providerJson({ error: 'Request unavailable' }, 503);
+    }
     if (url.pathname === INSTAGRAM_DEAUTHORIZE_PATH) {
       await store.deauthorize(userHash, signed.issuedAt, signed.requestHash, now);
       return providerJson({}, 200);

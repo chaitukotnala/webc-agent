@@ -34,3 +34,22 @@ for (const name of ['CURRENT_STATE.md', 'TASK_TRACKER.md', 'DECISIONS.md']) {
 }
 for (const forbidden of ['deploy', 'publish', 'push']) assert.equal(root.scripts[forbidden], undefined);
 console.log('Private packages, local configuration, and instruction parity verified.');
+const staging = json('infra/cloudflare/wrangler.staging.json');
+assert.equal(staging.name, 'webc-agent-staging');
+assert.equal(staging.workers_dev, false);
+assert.equal(staging.preview_urls, false);
+assert.equal(staging.observability.enabled, false);
+assert.equal(staging.assets.run_worker_first, true);
+assert.equal(staging.vars.APP_ENV, 'staging');
+assert.equal(staging.vars.INSTAGRAM_OAUTH_ENABLED, 'false');
+assert.equal(staging.vars.INSTAGRAM_CALLBACKS_ENABLED, 'false');
+assert.equal(staging.vars.INSTAGRAM_CALLBACK_ID_MODE, 'observe');
+assert.equal(staging.vars.APP_ORIGIN, 'https://webc-staging.example.invalid');
+assert.equal(staging.account_id, undefined);
+assert.equal(staging.routes, undefined);
+assert.equal(staging.route, undefined);
+assert.deepEqual(staging.d1_databases, [{ binding: 'DB', database_name: 'webc-agent-staging',
+  database_id: '00000000-0000-0000-0000-000000000006', migrations_dir: '../../migrations' }]);
+for (const name of ['INSTAGRAM_APP_SECRET', 'INSTAGRAM_CALLBACK_APP_SECRET', 'INSTAGRAM_CREDENTIAL_KEY', 'CLERK_JWT_KEY', 'ALLOW_TEST_IDENTITY'])
+  assert.ok(!Object.hasOwn(staging.vars, name), 'No secrets/test principal in staging template: ' + name);
+console.log('Inert staging template and separate placeholder D1 verified.');

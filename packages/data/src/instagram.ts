@@ -200,6 +200,14 @@ const randomHex = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b
 export class InstagramProviderStore {
   readonly #db: D1Database;
   constructor(db: D1Database) { this.#db = db; }
+  /** A verified signature proves its configured app context, not the ID namespace. No purge/claim here. */
+  async observe(callbackKind: 'deauthorize' | 'data-deletion', userHash: string, issuedAt: number, now: number): Promise<void> {
+    if (!/^[0-9a-f]{64}$/.test(userHash) || !Number.isSafeInteger(issuedAt)) throw new HttpError(400, 'Invalid request');
+    await this.#db.prepare(`INSERT INTO instagram_callback_checks(callback_kind,observed_at,matched)
+      VALUES (?,?,EXISTS(SELECT 1 FROM instagram_credentials WHERE provider_user_hash=? AND connected_at IS NOT NULL
+        AND connected_at<=?)) ON CONFLICT(callback_kind) DO UPDATE SET observed_at=excluded.observed_at,matched=excluded.matched`)
+      .bind(callbackKind, now, userHash, issuedAt + INSTAGRAM_PROVIDER_SKEW_MS).run();
+  }
   /**
    * Purges only when this request won its replay claim (claim nonce matches) within the same atomic batch,
    * so a replayed signed request can never delete a connection made inside the skew grace window. Claims are

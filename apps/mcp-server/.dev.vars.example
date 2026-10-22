@@ -7,8 +7,15 @@ CLERK_JWT_KEY="REPLACE_WITH_PUBLIC_PEM_KEY"
 # Instagram OAuth (M2) stays disabled unless INSTAGRAM_OAUTH_ENABLED is exactly "true" and every value
 # below is valid. Requires an owner-approved Meta app and a same-origin HTTPS deployment (M2-06).
 # INSTAGRAM_OAUTH_ENABLED=false
-# INSTAGRAM_APP_ID=REPLACE_WITH_INSTAGRAM_APP_ID
-# INSTAGRAM_APP_SECRET=REPLACE_WITH_SERVER_SECRET
+# INSTAGRAM_APP_ID=REPLACE_WITH_INSTAGRAM_BUSINESS_LOGIN_APP_ID
+# INSTAGRAM_APP_SECRET=REPLACE_WITH_INSTAGRAM_BUSINESS_LOGIN_APP_SECRET
 # INSTAGRAM_REDIRECT_URI=https://REPLACE_WITH_APP_HOST/oauth/instagram/callback
 # INSTAGRAM_CREDENTIAL_KEY=REPLACE_WITH_BASE64_32_BYTE_KEY
 # INSTAGRAM_CREDENTIAL_KEY_ID=v1
+# These are separate from OAuth. Never guess the callback signing credential from the general Meta app.
+# Confirm the callback's app context with official settings and a controlled signature/mapping test.
+# INSTAGRAM_CALLBACKS_ENABLED=false
+# INSTAGRAM_CALLBACK_APP_SECRET=REPLACE_WITH_EXPLICIT_CALLBACK_SIGNING_SECRET
+# INSTAGRAM_CALLBACK_ID_MODE=observe
+# Only after both callback paths are verified: INSTAGRAM_CALLBACK_ID_MODE=verified-exchange-id
+# See docs/M2_06_OWNER_SETUP.md for the separate staging manifest and approval gates.

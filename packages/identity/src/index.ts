@@ -17,10 +17,10 @@ export const authorizedParties = ['http://127.0.0.1:8788', 'http://localhost:878
 /** Bearer-only, first-party session boundary. No unverified claims escape this function.
  * extraParties is server configuration only (the opted-in HTTPS app origin), never request input. */
 export async function authenticate(request: Request, config: AuthConfig,
-  extraParties: readonly string[] = []): Promise<Identity> {
+  extraParties: readonly string[] = [], allowLocalParties = true): Promise<Identity> {
   if (extraParties.some(party => !/^https:\/\/[a-z0-9.-]+$/.test(party)))
     throw new HttpError(503, 'Authentication is not configured');
-  const parties = [...authorizedParties, ...extraParties];
+  const parties = [...(allowLocalParties ? authorizedParties : []), ...extraParties];
   const header = request.headers.get('authorization');
   if (!header || !/^Bearer [A-Za-z0-9_.-]+$/.test(header) || header.length > 8192)
     throw new HttpError(401, 'Authentication required');

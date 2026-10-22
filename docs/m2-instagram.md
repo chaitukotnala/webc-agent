@@ -330,3 +330,16 @@ still open.
 - M2-06 must confirm live that the callback `user_id` equals the exchange `user_id`, and register these
   URLs in the Meta app on the HTTPS staging origin.
 
+
+## M2-06 preparation — 2026-10-23 (current)
+
+See [the owner setup guide](M2_06_OWNER_SETUP.md) and handoff decision D010. This section supersedes
+older statements above that H010's callback namespace equality is documented: equality has NOT been
+established for this app. Instagram OAuth requires its Business Login Instagram App ID/Secret; the
+callback signing secret is now explicitly configured separately. No fallback to /me.user_id exists.
+Callbacks default to unavailable; when enabled they require observe or verified-exchange-id mode.
+Observation records only a timestamp/path/match boolean and returns 503 without destructive work.
+Callbacks can stay enabled when OAuth is disabled; normal Instagram management APIs still depend on
+OAuth config, so perform normal local disconnect before shutdown (see emergency procedure in the guide).
+A separate staging manifest, build and local migration rehearsal are prepared. No real credentials,
+public deployment, DNS edits or live test have been performed by this assignment. M2 is not complete.

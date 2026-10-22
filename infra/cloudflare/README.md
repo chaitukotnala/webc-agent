@@ -13,3 +13,13 @@ Disabling public URLs is not itself a deployment prevention mechanism; reviewers
 Before any deployment: implement verified auth, remove the local fixture path, review data isolation,
 approve the exact resource manifest and diff, test rollback, then obtain deployment approval.
 No CI deployment or production environment is defined here.
+
+## Prepared M2-06 template
+
+wrangler.staging.json is an inert, separate staging template, not an approved deployment manifest.
+Its host ends in .invalid, D1 ID is synthetic, OAuth/callbacks are false, and no routes/account are set.
+`npm run staging:prepare` compiles the unchanged SPA into work/staging/web and bundles the Worker with
+an ASSETS binding and run_worker_first=true. `npm run staging:migrations` uses only isolated local D1.
+Owner configuration goes in the ignored wrangler.staging.owner.json after reviewing
+../../docs/M2_06_OWNER_SETUP.md. That guide lists all manual configuration and separate approvals.
+The earlier local-only config stays unchanged; existing production resources remain out of scope.

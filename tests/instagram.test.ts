@@ -313,7 +313,7 @@ test('migrations leave old pending transactions unusable and preserve legacy cre
     await db.prepare("INSERT INTO instagram_audit_events (organization_id,id,actor_id,action,resource_id) VALUES (?,'legacy-audit','user_owner','credential.saved','existing-connection')")
       .bind(org).run();
     await db.prepare(await readFile('migrations/0003_instagram_browser_binding.sql','utf8')).run();
-    for (const file of ['0004_instagram_token_lifecycle.sql','0005_instagram_provider_callbacks.sql'])
+    for (const file of ['0004_instagram_token_lifecycle.sql','0005_instagram_provider_callbacks.sql','0006_instagram_callback_checks.sql'])
       for (const statement of statements(await readFile('migrations/' + file,'utf8')))
         await db.prepare(statement).run();
     const old = await db.prepare('SELECT browser_nonce_hash FROM instagram_oauth_transactions WHERE organization_id=?').bind(org).first();

@@ -2,11 +2,12 @@ import { localPrincipal } from '@aiwebc/security';
 import { authenticate, HttpError, type Identity } from '@aiwebc/identity';
 import type { D1Database } from '@cloudflare/workers-types';
 import { handleApiRequest } from './api.ts';
-import { loadInstagramSetup, type InstagramEnv } from './instagram-config.ts';
+import { loadInstagramSetup, loadInstagramProviderSetup, type InstagramEnv } from './instagram-config.ts';
 import { handleInstagramCallbackRedirect, handleInstagramProviderRequest, isInstagramProviderPath } from './instagram-routes.ts';
 import { createAuthenticatedHandler, createHandler } from './server.ts';
+import { stagingConfig, authorizeStaging, stagingHeaders, type StagingEnv } from './staging.ts';
 
-export interface Env extends InstagramEnv {
+export interface Env extends InstagramEnv, StagingEnv {
   APP_ENV?: string;
   ALLOW_TEST_IDENTITY?: string;
   CLERK_JWT_KEY?: string;
@@ -84,7 +85,7 @@ function isTestIdentityEnabled(env: Env, url: URL): boolean {
 async function resolveIdentity(request: Request, env: Env, url: URL,
   extraParties: readonly string[]): Promise<Identity | null> {
   if (isTestIdentityEnabled(env, url)) return null;
-  return authenticate(request, env, extraParties);
+  return authorizeStaging(await authenticate(request, env, extraParties, env.APP_ENV !== 'staging'), stagingConfig(env));
 }
 
 function createSafeRequest(request: Request, body: Uint8Array): Request {
@@ -97,16 +98,19 @@ function createSafeRequest(request: Request, body: Uint8Array): Request {
   return new Request(request.url, init);
 }
 
-export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+async function handleRequest(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    const staging = stagingConfig(env);
     const testIdentityEnabled = isTestIdentityEnabled(env, url);
     const instagram = await loadInstagramSetup(env);
-    // Opt-in only: a complete Instagram config adds exactly its HTTPS redirect origin (same-origin deployment).
-    const appOrigin = instagram.status === 'ready' ? instagram.runtime.origin : null;
-    if ((!testIdentityEnabled && env.APP_ENV !== 'local') ||
+    const appOrigin = staging?.origin ?? (instagram.status === 'ready' ? instagram.runtime.origin : null);
+    if (staging ? url.origin !== staging.origin : ((!testIdentityEnabled && env.APP_ENV !== 'local') ||
         (!['http://127.0.0.1:8788', 'http://localhost:8788'].includes(url.origin) && url.origin !== appOrigin))
+      )
       return json({ error: 'Local prototype only' }, 403);
+
+    if (staging && instagram.status === 'ready' && instagram.runtime.origin !== staging.origin)
+      return json({ error: 'Staging is not configured' }, 503);
 
     const host = request.headers.get('host');
     if (host && host !== url.host) return json({ error: 'Invalid host' }, 403);
@@ -114,7 +118,8 @@ export default {
         url.pathname === instagram.runtime.callbackPath)
       return handleInstagramCallbackRedirect(request, instagram.runtime, Date.now());
     // Meta posts form-encoded server-to-server callbacks without an Origin; HMAC is the only principal.
-    if (instagram.status === 'ready' && url.origin === instagram.runtime.origin && isInstagramProviderPath(url.pathname)) {
+    const provider = await loadInstagramProviderSetup(env);
+    if (provider && url.origin === provider.origin && isInstagramProviderPath(url.pathname)) {
       if (!env.DB) return json({ error: 'Request unavailable' }, 503);
       // Oversize or unreadable bodies arrive as null and get the same generic, hardened 400.
       let providerBody: Uint8Array | null = null;
@@ -122,16 +127,16 @@ export default {
         try { providerBody = await boundedBody(request); }
         catch { providerBody = null; }
       }
-      return handleInstagramProviderRequest(request, url, providerBody, env.DB, instagram.runtime, Date.now());
+      return handleInstagramProviderRequest(request, url, providerBody, env.DB, provider, Date.now());
     }
     const origin = request.headers.get('origin');
-    if (origin !== null && !allowedOrigins.has(origin) && origin !== appOrigin)
+    if (origin !== null && (staging ? origin !== appOrigin : !allowedOrigins.has(origin) && origin !== appOrigin))
       return json({ error: 'Invalid origin' }, 403);
     if (testIdentityEnabled && request.headers.has('authorization'))
       return json({ error: 'Test identity does not accept bearer tokens' }, 403);
     if (request.headers.has('x-tenant-id')) return json({ error: 'Invalid tenant selector' }, 403);
     if (url.pathname === '/health' && request.method === 'GET')
-      return json({ status: 'ok', mode: testIdentityEnabled ? 'test' : 'local-mock', codeMode: 'disabled' }, 200);
+      return json({ status: 'ok', mode: staging ? 'staging' : testIdentityEnabled ? 'test' : 'local-mock', codeMode: 'disabled' }, 200);
 
     const apiRoute = url.pathname === '/api' || url.pathname.startsWith('/api/');
     const routeError = (body: unknown, status: number) => {
@@ -140,7 +145,16 @@ export default {
     };
     if (apiRoute && request.method === 'OPTIONS')
       return new Response(null, { status: 204, headers: corsHeaders(origin) });
-    if (!apiRoute && url.pathname !== '/mcp') return routeError({ error: 'Not found' }, 404);
+    if (!apiRoute && url.pathname !== '/mcp') {
+      // Never serve SPA fallback for OAuth, API-like or MCP-like paths, even with navigation headers.
+      if (staging && env.ASSETS && ['GET', 'HEAD'].includes(request.method) &&
+          !/^\/(?:oauth|api|mcp|health)(?:\/|$)/.test(url.pathname)) {
+        // Static hosting does not need credentials, cookies or query strings (OAuth callback never reaches here).
+        const assetUrl = new URL(url); assetUrl.search = '';
+        return env.ASSETS.fetch(new Request(assetUrl, { method: request.method }));
+      }
+      return routeError({ error: 'Not found' }, 404);
+    }
     if (apiRoute && !['GET', 'POST', 'PATCH', 'DELETE'].includes(request.method))
       return routeError({ error: 'Method not allowed' }, 405);
     if (!apiRoute && request.method !== 'POST') return routeError({ error: 'POST required' }, 405);
@@ -170,7 +184,7 @@ export default {
         handler = createHandler(localPrincipal());
       } else {
         if (!env.DB) throw new HttpError(503, 'Data store is not configured');
-        const identity = await authenticate(safeRequest, env, appOrigin ? [appOrigin] : []);
+        const identity = authorizeStaging(await authenticate(safeRequest, env, appOrigin ? [appOrigin] : [], !staging), staging);
         handler = createAuthenticatedHandler(identity, env.DB);
       }
       const response = await handler.fetch(safeRequest);
@@ -183,6 +197,17 @@ export default {
       return routeError({ error: 'Request failed' }, 500);
     } finally {
       if (handler) await handler.close();
+    }
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    try {
+      const response = await handleRequest(request, env);
+      return env.APP_ENV === 'staging' ? stagingHeaders(response) : response;
+    } catch {
+      const response = json({ error: 'Request unavailable' }, 503);
+      return env.APP_ENV === 'staging' ? stagingHeaders(response) : response;
     }
   }
 };

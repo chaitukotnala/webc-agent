@@ -1,109 +1,99 @@
 # Current state
 
-Checkpoint: H010 — 2026-10-22 (Asia/Calcutta)
-Agent: GitHub Copilot
-Active task: none claimed. M2-04R Meta deauthorize/data-deletion callbacks DONE (synthetic, design D009);
-key rotation and scheduled refresh remain open under M2-04R.
+Checkpoint: H013 — 2026-10-23 (Asia/Calcutta)
+Agent: Codex
+Active task: M2-06 local preparation DONE; live acceptance BLOCKED pending owner configuration/approval.
 Repository: C:\my apps\AIwebC\webc-agent
 Branch: m2-instagram-oauth
-Git:
-- HEAD is local commit f26adac ("feat: M2-04R Instagram deauthorize and data-deletion callbacks H010",
-  parent 37cd949), created 2026-10-23 with owner approval after the H010 review. Not pushed or merged.
-- Only this commit-detail note is uncommitted in the handoff files.
+HEAD: 9791998 (docs: record H010 commit checkpoint), parent f26adac (reviewed H010).
 
-## Verified working-tree evidence
+## Verified starting tree and preservation
 
-- M1: Clerk Bearer verification (jti-based Identity, 5 s skew), D1 membership predicates, draft version
-  checks and MCP mock behavior are present and covered by tests.
-- Copilot's approved UI is preserved: theme.tsx, light/dark tokens, sticky header, inverted logo,
-  ThemeToggle, EditorDialog, responsive mobile/tablet layout.
-- M2-02 (DONE): per-attempt __Host- browser proof, migration 0003, browser-bound atomic D1 consumption.
-- M2-03 (DONE, synthetic): config-gated HTTPS start, GET callback and POST completion (D005).
-- M2-04 (DONE, synthetic, D006): migration 0004 additive token_kind/issued_at/version/lease; strict long-lived
-  exchange and single-flight refresh leases in D1 and InstagramService.
-- M2-05 (DONE, synthetic, D007):
-  - Authorized owner/admin HTTP routes in apps/mcp-server/src/api.ts and instagram-routes.ts:
-    - GET /api/organizations/:org/instagram/connections (list connection lifecycles)
-    - GET /api/organizations/:org/instagram/connections/:id/status (single connection lifecycle)
-    - POST /api/organizations/:org/instagram/connections/:id/refresh (single-flight token refresh)
-    - POST /api/organizations/:org/instagram/connections/:id/profile (read basic profile via Meta Graph API)
-    - DELETE /api/organizations/:org/instagram/connections/:id (disconnect connection, cancel pending grants)
-  - Security gates on all Instagram routes:
-    - Verified server-side identity and owner/admin role gate (members and cross-tenant callers get 404).
-    - Requires configured HTTPS app origin via requireAppOrigin; loopback returns 409.
-    - Emits sensitiveHeaders (cache-control: no-store, CSP default-src 'none', no-referrer).
-    - Zero secret leakage: no access tokens, app secrets, or encryption keys in responses or audits.
-    - Routes stay 503 unless INSTAGRAM_OAUTH_ENABLED is 'true' and server configuration is complete.
-  - Studio SPA integration (apps/web/src/App.tsx):
-    - When live OAuth is disabled (default): retains disabled "Connect Instagram — coming next" button.
-    - When live OAuth is ready: enables "Connect Instagram" for owner/admin. POST start saves state in sessionStorage and navigates to authorizationUrl.
-    - Return handler: checks /?instagram=return, reads saved state, POSTs to /callback with Bearer token, cleans address bar with history.replaceState, and refreshes workspace.
-    - Genuine connection display: clearly separated from mock connections, displays linked account (@username), token status, expiration date, and lifecycle badges (Connected/Refresh due/Refreshing/Expired).
-    - Refresh & Disconnect: refresh triggers token renewal; disconnect confirms via native accessible EditorDialog (kind: 'delete') before removing credentials.
-- M2-04R callbacks (DONE, synthetic, D009):
-  - Exchange now requires the app-scoped user_id; only SHA-256("webc-instagram-asid-v1:" + id) and
-    connected_at are stored (migration 0005). Raw provider IDs are never persisted, logged or returned.
-  - POST /oauth/instagram/deauthorize and POST /oauth/instagram/data-deletion verify Meta's HMAC-SHA256
-    signed_request (non-extractable verify-only key from the app secret) before decoding the payload;
-    form body with exactly one signed_request (other unsigned fields ignored, as in Meta's reference parser),
-    algorithm, user_id as digit string or exact safe integer, issued_at within -7 d/+5 min.
-  - InstagramProviderStore (no user Identity) audits then deletes, in one D1 batch, only credentials whose
-    connected_at <= issued_at + 5 min, across every tenant that connected the account. Each request first
-    claims its payload hash atomically; replays, including cross-path replays, never purge (fixes from H010 code review).
-  - Data deletion returns {url, confirmation_code}; the code is idempotent per signed payload and stored
-    without any user identifier. GET /oauth/instagram/deletion-status?id=<32 hex> is a static HTML page.
-  - Routes exist only when Instagram config is ready and on the configured HTTPS origin; generic errors,
-    no-store, CSP default-src 'none', no-referrer, nosniff.
+Initial git status was clean. The two expected post-H010 documentation edits were already committed in
+9791998 (CURRENT_STATE and TASK_TRACKER). No existing uncommitted changes were discarded.
+The owner reports Meta WebC Agent created in Development mode with Instagram content-management use
+case. Codex did not inspect the app dashboard, read real credentials or change account settings.
+All H011–H013 changes are UNCOMMITTED. No push, merge, deployment, DNS or real-secret operation ran.
+Final git diff against HEAD confirms apps/web, package-lock.json, AGENTS.md and
+.github/copilot-instructions.md are unchanged. The original instruction-drift assertion is intact.
 
-## Changed in this increment (H009-H010)
+## Implemented and verified
 
-Added:
-- migrations/0005_instagram_provider_callbacks.sql: provider_user_hash + connected_at columns and index,
-  instagram_deletion_requests, instagram_deauthorize_requests (replay claims), audit table rebuild (row copy) adding provider.deauthorized/provider.data_deleted.
-- packages/security/src/meta-signed-request.ts: verifyMetaSignedRequest, importMetaSignedRequestKey,
-  hashInstagramUserId.
-- tests/instagram-provider-callbacks.test.ts: 4 tests (verifier rejection matrix, exchange user_id
-  validation, path-collision config, end-to-end Worker callbacks with cross-tenant/replay/reconnect/leak checks).
-Modified:
-- packages/integrations/src/instagram.ts: InstagramGrant.userId, validated in exchange (fail closed).
-- packages/data/src/instagram.ts: save() stores provider user hash + connected_at; new InstagramProviderStore.
-- apps/mcp-server/src/instagram-service.ts: complete() hashes grant.userId before any storage.
-- apps/mcp-server/src/instagram-config.ts: signedRequestKey in runtime; fixed provider paths; redirect path
-  collisions are misconfigured.
-- apps/mcp-server/src/instagram-routes.ts: handleInstagramProviderRequest; apps/mcp-server/src/index.ts routes
-  it before Origin/JSON checks with the 16 KB body cap.
-- tests/instagram*.test.ts and scripts/smoke-synthetic.mjs: fake adapters return userId; migration 0005 applied.
-- docs/m2-instagram.md (M2-04R section), DECISIONS D009, TASK_TRACKER H009/H010.
-apps/web was not touched; approved UI preserved.
+- Explicit staging origin independent of OAuth. Worker-first assets share HTTPS origin with API/MCP.
+  Strict host/Origin, exact Clerk staging audience/party, owner tester allowlist before D1, no remote test
+  principal. Local M0/M1 behavior and all existing tenant/role guards remain.
+- HSTS/no-referrer/no-store/nosniff/frame denial/noindex headers. Protected routes never fall into SPA;
+  asset binding receives no authorization, cookies or query string. CSP is minimal, not production complete.
+- Separate inert staging manifest: .invalid host, synthetic D1 ID, no account/routes, OAuth/callbacks false,
+  workers.dev/previews/logging false. Isolated synthetic SPA build and Worker dry-run commands.
+- Explicit callback signing secret (no fallback to OAuth/general Meta secret), independent callback switch.
+  observe mode verifies signature and records only path/timestamp/matched boolean, returns 503, makes no
+  deletion/replay claim. verified-exchange-id mode preserves H010 atomic matching/audit/replay guards.
+  Callbacks can delete with OAuth off. No assumption that /me user_id equals exchange/callback user_id.
+- Additive migration 0006: at most two non-identifying callback observations. All six migrations rehearsed
+  on isolated local D1, not the existing local or any remote database. Legacy credential/audit preservation
+  regression now includes 0006.
+- Exact owner procedure: docs/M2_06_OWNER_SETUP.md. Covers Instagram-vs-Meta credentials, isolated
+  staging/Clerk, manual configuration, migrations, log/rate-limit controls, callback canary, shutdown/rollback.
 
-## Actual verification
+## Actual checks (H013, synthetic only)
 
-| Check | Result |
+| Command/check | Result |
 | --- | --- |
-| npm run check at H010 | PASSED: boundaries, strict typecheck, 43 tests 0 failed/skipped, Worker dry-run, Vite build. |
-| node scripts/smoke-synthetic.mjs at H010 | PASSED: modern + legacy MCP discovery, tenant filtering, preview against live local Worker. |
-| node scripts/ui-test.mjs at H010 | PASSED: 13/13 checks (sticky header, light/dark logo inversion, responsive, OAuth return, refresh, disconnect). |
-| Mutation checks (tests/instagram-provider-callbacks.test.ts) | Each caught: removing HMAC verify; removing the connected_at replay guard; removing issued_at freshness; matching any provider user; removing the replay-claim guard; removing the cross-path claim exclusion; accepting duplicated signed_request. |
+| Starting npm run check | PASS 43/43, zero failed/skipped; boundaries, typecheck, Worker/Vite builds |
+| Focused staging + callbacks at H012 | PASS 9/9 |
+| Final staging tests, including complete synthetic OAuth | PASS 6/6 |
+| Final npm run check | PASS 49/49, zero failed/skipped/cancelled; boundaries, typecheck, Worker dry-run, Vite |
+| npm run staging:prepare | PASS synthetic Vite/Worker+ASSETS dry-run, no upload |
+| npm run staging:migrations | PASS 0001–0006 locally; subsequent list reports no pending migrations |
+| node scripts/smoke-synthetic.mjs | PASS real local Worker, synthetic keys/D1, modern + legacy MCP discovery/filter/preview |
+| node scripts/ui-test.mjs | PASS 13/13, including branding/theme, accessible modal, mobile/tablet, OAuth/refresh/disconnect mocks |
+| UI/lockfile/shared instruction preservation | PASS git diff --quiet HEAD for those paths |
 
-## Known limitations (M2-04R / M2-06)
+Logs are ignored in work/m2-06-*.log. The browser test wording about a genuine profile refers to its
+mock provider fixture, not real Instagram. No real Meta/Clerk/browser acceptance was run.
+Intermediate failures retained honestly: SQL-comment splitter, nonexistent SDK subpath in new test,
+incorrect readiness path/response expectation and expected 200 instead of existing 201 in new flow test.
+The intermediate full run was 48/49 due to that new test's expected status; corrected final run is 49/49.
+No tests were skipped or existing assertions weakened to obtain the final pass.
 
-- Callback user_id is assumed equal to the exchange user_id (both documented as the app-scoped Instagram user ID);
-  must be confirmed live at M2-06 before relying on it. Connections created before migration 0005 have no
-  provider hash and cannot be matched by callbacks (owner disconnect still works).
-- Meta's issued_at is used for replay/reconnect ordering with a 5-minute skew allowance; expires is ignored.
-- The status page and callbacks have no edge rate limiting yet (needs Cloudflare rule at staging).
-- Credential key rotation and scheduled refresh remain open (M2-04R remainder).
-- No provider token revocation endpoint exists for Instagram Login (D008).
-- Real provider connect/disconnect requires approved Meta app, HTTPS origin, and owner authorization (M2-06).
+## Changed files
 
-## Blockers and restrictions
+New: apps/mcp-server/src/staging.ts; infra/cloudflare/wrangler.staging.json;
+migrations/0006_instagram_callback_checks.sql; scripts/staging.mjs; scripts/staging-migrations.mjs;
+tests/staging.test.ts; docs/M2_06_OWNER_SETUP.md.
+Updated: Worker index/Instagram config/routes and .dev.vars.example; identity authorized-party selection;
+provider-store observe method; package scripts/.gitignore/boundary checker; synthetic smoke migrations;
+provider-callback tests and migration preservation test; README/architecture/security/auth/milestones/M2
+and infrastructure docs; all three handoff files. No UI or lockfile change.
 
-The following remain blocked without owner approval:
-- Live Meta app setup, public HTTPS staging or tunnel, and real credentials.
-- Push, merge or deploy.
+## Readiness and remaining risks
+
+Local synthetic preparation is complete, NOT a deployed or production-ready service.
+Official indexed Meta docs specify Instagram Business Login App ID/Secret and confirm v25.0 profile
+example/basic scope/access-level distinctions. Direct Meta fetches were unavailable/429. Callback signing
+context and exchange/callback ID equality are not proven for this app. D010 supersedes D009's equality
+claim and narrows D008's unverified absolute revoke claim; no programmatic upstream revoke is claimed.
+
+Blocking manual acceptance: approved hostname/account/new D1, actual TLS, Clerk development setup and
+owner user allowlist, Meta URLs/tester roles, approved secrets, log redaction/rate limits, then real
+connect/profile/disconnect and BOTH callback signature/ID checks. Observation mode cannot fulfill deletion;
+use only an owned monitored canary, stop if either mapping is absent/mismatched. Real refresh also needs
+an unexpired token >=24h old. Guide gives exact steps and safe evidence without raw IDs/requests.
+Known limits: minimal CSP needs Clerk-specific review; callbacks freshness/skew and hashless pre-0005 rows
+retain H010 limits; key rotation, scheduled refresh, retention/backup/recovery and external review remain.
+OAuth off disables normal Instagram management APIs too; disconnect before normal shutdown, keep proven
+callbacks on, and use owner-approved cleanup for an emergency. No customer analysis/AI generation exists.
 
 ## Exact next step
 
-1. M2-06 (owner-gated): Meta app with Instagram Login, register redirect/deauthorize/data-deletion URLs on the
-   HTTPS staging origin, test account, Clerk audience/authorized party for that origin, wrangler secrets, then a
-   live connect, refresh, disconnect, deauthorize and data-deletion run.
+Owner reviews the uncommitted diff and docs/M2_06_OWNER_SETUP.md, selects the isolated HTTPS hostname,
+Cloudflare account/new database and Clerk development instance, and approves any desired remote setup.
+No approval for commit/push/deploy/DNS/secrets/live OAuth is inferred. Next agent should inspect git/status,
+read this handoff/D010/guide, and execute only the specific approved owner steps. Keep M2-06/M2-07 blocked
+until actual live evidence exists; do not replace it with synthetic tests or backdate tokens for refresh.
+
+Final H013 packaging checks: npm run check:boundaries PASS; git diff --check PASS;
+UI/lockfile/instruction preservation PASS. Staging prepare re-run PASS after adding a public-variable
+allowlist so owner-manifest secrets are rejected before Wrangler can print bindings. A narrow source
+scan found no private-key blocks or selected live-token markers (not a comprehensive secret audit).

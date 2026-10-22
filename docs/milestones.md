@@ -45,3 +45,11 @@ connection disconnect after enqueue, provider 429 handling and timeout reconcili
 M5 tests the actual runtime rather than mocking its security properties.
 M6 requires staging end-to-end tests, accessibility checks for the customer interface, restore exercises
 and a permissioned security review. Passing M0 does not mark later stages complete.
+
+## M2-06 local preparation
+
+Prepared isolated same-origin staging and an owner canary setup guide (M2_06_OWNER_SETUP.md).
+The Meta app's creation is owner-reported; deployment, credentials and live acceptance are still gated.
+Do not mark M2-06 or M2 complete on synthetic results. In particular both callback signature/ID mappings,
+real connect/profile/disconnect, deletion and eligible refresh need observed evidence. Rotation/scheduled
+refresh remain M2-04R follow-ups; published-post analysis/multilingual generation remain later milestones.

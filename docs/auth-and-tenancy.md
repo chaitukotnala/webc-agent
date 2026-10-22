@@ -101,3 +101,11 @@ Production-specific host/origin and CORS policy, secret/key rotation, staged D1 
 rate limits, request deadlines, incident procedures, log redaction, retention/deletion policy, backup
 and restore, and external security review remain out of scope. This local prototype must not be exposed
 through a tunnel or deployed.
+
+## Staging addition (M2-06)
+
+For the separate staging runtime only, the Clerk authorized-party list is exactly APP_ORIGIN (local
+parties are not included), CLERK_AUDIENCE must equal that origin, and verified users must be in
+STAGING_ALLOWED_USER_IDS before application/MCP access. This extra allowlist does not grant D1 roles.
+The local audience/parties/test fixture behavior above is unchanged. See M2_06_OWNER_SETUP.md;
+real staging sign-in and operational acceptance have not run.

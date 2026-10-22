@@ -1,0 +1,34 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "webc-agent-staging",
+  "main": "../../apps/mcp-server/src/index.ts",
+  "compatibility_date": "2026-10-22",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "assets": {
+    "directory": "../../work/staging/web",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "not_found_handling": "single-page-application"
+  },
+  "vars": {
+    "APP_ENV": "staging",
+    "APP_ORIGIN": "https://webc-staging.example.invalid",
+    "CLERK_AUDIENCE": "https://webc-staging.example.invalid",
+    "CLERK_ISSUER": "https://webc-staging-synthetic.clerk.accounts.dev",
+    "STAGING_ALLOWED_USER_IDS": "user_REPLACEWITHOWNER",
+    "INSTAGRAM_OAUTH_ENABLED": "false",
+    "INSTAGRAM_CALLBACKS_ENABLED": "false",
+    "INSTAGRAM_CALLBACK_ID_MODE": "observe",
+    "INSTAGRAM_REDIRECT_URI": "https://webc-staging.example.invalid/oauth/instagram/callback",
+    "INSTAGRAM_CREDENTIAL_KEY_ID": "staging-v1"
+  },
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "webc-agent-staging",
+    "database_id": "00000000-0000-0000-0000-000000000006",
+    "migrations_dir": "../../migrations"
+  }],
+  "dev": { "ip": "127.0.0.1", "port": 8790, "local_protocol": "https" }
+}

@@ -71,3 +71,17 @@ The M2 service now requires a separate per-attempt browser proof, stored as a ha
 atomically with OAuth state. See docs/m2-instagram.md and agent-handoff/DECISIONS.md D004.
 This is tested internal callback validation, not an enabled authenticated HTTPS callback, completed
 PKCE/code-injection review, or live provider acceptance. No production or loopback policy was relaxed.
+
+## M2-06 status (2026-10-23)
+
+The current OAuth/browser/lifecycle/provider-route implementation supersedes the older foundation notes
+above. It is tested synthetically, not live enabled. The staging template pins one HTTPS origin and
+Clerk audience/party, denies local/test principals remotely, and gates API/MCP users before D1 access.
+The existing D1 tenant/membership predicates, budgets, state/browser binding and encrypted tokens remain.
+Provider callback HMAC uses an explicit callback secret. Until the owner confirms both callback ID paths,
+observation mode returns 503 without deletion or a completed receipt. Callback verification survives the
+OAuth kill switch. See D010 and M2_06_OWNER_SETUP.md for the exact operational procedure.
+Residual risks: callback namespace/secret context, full Clerk CSP, edge limits, platform URL-log redaction,
+TLS/real browser cookies, owner login, backup/restore, key rotation and scheduled refresh still require
+acceptance. A synthetic pass does not certify these deployment controls. No PKCE support was verified
+in the retrieved Instagram flow; browser-bound state must not be described as implemented PKCE.

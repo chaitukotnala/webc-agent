@@ -79,3 +79,13 @@ The working copy is located at `C:\my apps\AIwebC\webc-agent`, alongside the sep
 The owner authorized creating and initially pushing the private GitHub repository on 2026-10-22.
 Future pushes, deployments, provider app registrations, and production resource changes still require
 explicit approval for the requested work.
+
+## M2-06 local staging preparation (2026-10-23)
+
+The original local config remains unchanged. A separate inert staging template now exists at
+infra/cloudflare/wrangler.staging.json. See [owner setup](docs/M2_06_OWNER_SETUP.md) for same-origin
+HTTPS, isolated D1, Clerk/Instagram credential distinctions, callback verification and approval gates.
+`npm run staging:prepare` only builds synthetic assets and performs a Worker dry-run;
+`npm run staging:migrations` only migrates a separate local rehearsal database. Neither deploys.
+Live OAuth, actual owner sign-in and real-account acceptance remain unverified. Existing UI/MCP mocks
+remain available; published-post analysis and AI critique/generation are later milestones.

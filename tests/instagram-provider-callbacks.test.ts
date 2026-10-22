@@ -19,6 +19,8 @@ const STATUS = '/oauth/instagram/deletion-status';
 const identity = (subject: string) => ({ subject, tokenId: 'synthetic-session-id' });
 const key = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64');
 const enabledEnv = () => ({ INSTAGRAM_OAUTH_ENABLED: 'true', INSTAGRAM_APP_ID: '123456', INSTAGRAM_APP_SECRET: appSecret,
+  INSTAGRAM_CALLBACKS_ENABLED: 'true', INSTAGRAM_CALLBACK_APP_SECRET: appSecret,
+  INSTAGRAM_CALLBACK_ID_MODE: 'verified-exchange-id',
   INSTAGRAM_REDIRECT_URI: redirect, INSTAGRAM_CREDENTIAL_KEY: key(), INSTAGRAM_CREDENTIAL_KEY_ID: 'test-v1' });
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 
@@ -110,7 +112,7 @@ test('HMAC-verified Meta callbacks delete only matching connections, audit them,
   try {
     const db = await mf.getD1Database('DB');
     for (const file of ['0001_identity_tenancy.sql', '0002_instagram_foundation.sql', '0003_instagram_browser_binding.sql',
-      '0004_instagram_token_lifecycle.sql', '0005_instagram_provider_callbacks.sql']) {
+      '0004_instagram_token_lifecycle.sql', '0005_instagram_provider_callbacks.sql', '0006_instagram_callback_checks.sql']) {
       const sql = await readFile('migrations/' + file, 'utf8');
       for (const statement of sql.match(/\s*CREATE TRIGGER[\s\S]*?\nEND;|(?!\s*CREATE TRIGGER)[^;]+;/g) ?? [])
         await db.prepare(statement).run();
@@ -170,6 +172,20 @@ test('HMAC-verified Meta callbacks delete only matching connections, audit them,
 
     // Disabled or misconfigured: the HTTPS origin and these paths are not served at all.
     const valid = form(signedRequest(payload('111')));
+    // Observation proves only the explicitly configured signature + exchange-ID match; no purge/claim.
+    const snapshot = await ids();
+    for (const path of [DEAUTH, DELETION]) {
+      assert.equal((await call(path, { body: valid }, { ...env, INSTAGRAM_CALLBACK_ID_MODE: 'observe' })).status, 503);
+    }
+    const observations = (await db.prepare('SELECT callback_kind,matched FROM instagram_callback_checks ORDER BY callback_kind').all()).results;
+    assert.deepEqual(observations, [{ callback_kind: 'data-deletion', matched: 1 }, { callback_kind: 'deauthorize', matched: 1 }]);
+    assert.deepEqual(await ids(), snapshot);
+    assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM instagram_deletion_requests').first<{ n: number }>())?.n, 0);
+    assert.equal((await call(DELETION, { body: form(signedRequest(payload('999'))) },
+      { ...env, INSTAGRAM_CALLBACK_ID_MODE: 'observe' })).status, 503);
+    assert.equal((await db.prepare("SELECT matched FROM instagram_callback_checks WHERE callback_kind='data-deletion'").first<{ matched: number }>())?.matched, 0);
+    // No fallback from callback secret to the valid OAuth secret.
+    assert.equal((await call(DEAUTH, { body: valid }, { ...env, INSTAGRAM_CALLBACK_APP_SECRET: 'different-synthetic-secret' })).status, 400);
     assert.equal((await call(DEAUTH, { body: valid }, { APP_ENV: 'local', DB: db })).status, 403);
     assert.equal((await call(DEAUTH, { body: valid }, { ...env, INSTAGRAM_APP_SECRET: '' })).status, 403);
     assert.equal((await call(DEAUTH, { body: valid, origin: 'http://127.0.0.1:8788' })).status, 404);

@@ -66,3 +66,14 @@ uses additive D1 tables and typed fixed-endpoint adapters; it is deliberately no
 application or MCP routes. The readiness endpoint is authenticated and owner/admin gated. All existing
 M1 application routes and M0/M1 MCP behavior remain. See [M2 plan](m2-instagram.md) for implementation,
 pending browser callback/credential lifecycle gates and the separate opt-in analysis design.
+
+## M2-06 prepared staging boundary (supersedes earlier local-only wiring notes)
+
+An explicit APP_ENV=staging and APP_ORIGIN allow a single HTTPS origin independently of OAuth.
+Worker-first static assets share that origin with API/MCP/OAuth. Staging requires an exact Clerk
+origin audience/authorized party plus a small owner-configured user allowlist; D1 still decides all
+organization membership and roles. API/OAuth/MCP failures never fall through to the SPA.
+OAuth credentials and callback signing credentials are separate configuration boundaries. Callbacks
+can remain available when new OAuth is disabled. An unverified callback ID mapping is observation-only:
+no destructive action, replay claim or completion receipt. Migration 0006 stores only two non-identifying
+observations. See M2_06_OWNER_SETUP.md and decision D010; nothing has been deployed or live-tested.

@@ -14,3 +14,4 @@ coverage/
 *.p12
 .DS_Store
 work/
+infra/cloudflare/wrangler.staging.owner.json

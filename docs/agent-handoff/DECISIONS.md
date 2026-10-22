@@ -307,3 +307,43 @@ page and the Business Login page, both retrieved directly:
   M2-06 must confirm it live. If it differs, callbacks match nothing (fail safe), and owner disconnect
   remains available.
 
+
+## D010 — M2-06 staging and unresolved callback identity (2026-10-23)
+Agent: Codex. Status: accepted for synthetic implementation; live acceptance remains blocked.
+
+Supersedes D009's statement that callback/exchange ID equality is documented: both descriptions use
+scoped IDs but this does not establish a common app namespace. Do not infer equality with /me.user_id,
+username, numeric proximity, Facebook IDs or an undocumented endpoint. OAuth uses the Instagram App ID
+and Instagram App Secret from Instagram Business Login, not assumed general Meta App credentials.
+Callback signing secret is configured explicitly, separately, with no automatic fallback across secrets.
+Until a controlled owner-approved test proves mapping, HMAC-valid callbacks record only a bounded
+non-identifying match observation and return 503, without deletion or a false completed status.
+
+Staging gets an explicit HTTPS origin independent of OAuth enablement. One Worker serves assets and
+API/MCP; all requests pass its host/origin checks. Exact staging Clerk audience/party and a small
+owner-configured user allowlist constrain access. Local M0/M1 behavior is preserved. Staging assets
+are built with isolated public-only environment inputs, never the user's local env/secrets.
+The checked-in staging template contains only inert placeholders, OAuth disabled, no routes, no
+workers.dev/preview URLs and no request logs. No deployment command is executed by preparation.
+
+Sources rechecked 2026-10-23:
+- https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login/business-login
+  (official documentation index via Context7; Instagram credential fields/exchange/refresh).
+- https://developers.facebook.com/documentation/instagram-platform/overview and /app-review
+  (official index; Standard Access for owned/managed accounts, Advanced Access/review for customers).
+- https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login/get-started
+  (official index; v25.0 /me fields user_id,username).
+- https://developers.facebook.com/docs/development/create-an-app/app-dashboard/data-deletion-callback/
+  (direct fetch 429; callback credential namespace/ID equality NOT freshly verified).
+- https://developers.cloudflare.com/workers/static-assets/routing/worker-script/
+- https://developers.cloudflare.com/d1/reference/migrations/
+
+D008's absolute absence-of-revoke claim was not reverified; the narrower implemented contract is local
+credential purge plus provider-initiated callbacks. No programmatic upstream revoke is claimed.
+
+D010 implementation evidence (H013): staging tests include an OAuth exchange ID different from the
+profile ID, distinct OAuth and callback secrets, observe-mode non-deletion, and deletion/status/replay
+with new OAuth disabled. All 49 automated tests pass; 13 browser tests and synthetic MCP smoke pass.
+Migration 0006 preserves existing data and adds only bounded non-identifying callback observations.
+This evidence does not establish real Meta callback namespace/signing context. Local preparation is
+complete; M2-06/M2-07 live acceptance remains blocked pending owner-approved configuration and testing.

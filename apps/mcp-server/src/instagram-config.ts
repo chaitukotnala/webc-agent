@@ -6,6 +6,9 @@ export interface InstagramEnv {
   INSTAGRAM_OAUTH_ENABLED?: string;
   INSTAGRAM_APP_ID?: string;
   INSTAGRAM_APP_SECRET?: string;
+  INSTAGRAM_CALLBACKS_ENABLED?: string;
+  INSTAGRAM_CALLBACK_APP_SECRET?: string;
+  INSTAGRAM_CALLBACK_ID_MODE?: string;
   INSTAGRAM_REDIRECT_URI?: string;
   INSTAGRAM_CREDENTIAL_KEY?: string;
   INSTAGRAM_CREDENTIAL_KEY_ID?: string;
@@ -17,8 +20,12 @@ export interface InstagramRuntime {
   readonly redirectUri: string;
   readonly cipher: CredentialCipher;
   readonly adapter: InstagramReadAdapter;
-  /** Verify-only HMAC key for Meta signed_request callbacks (derived from the app secret). */
+}
+
+export interface InstagramProviderRuntime {
+  readonly origin: string;
   readonly signedRequestKey: CryptoKey;
+  readonly idsVerified: boolean;
 }
 
 export type InstagramSetup =
@@ -52,10 +59,22 @@ export async function loadInstagramSetup(env: InstagramEnv,
       providerPaths.has(redirect.pathname)) throw new Error();
     const cipher = await CredentialCipher.create(decodeKey(key), keyId);
     const adapter = new MetaInstagramAdapter({ appId, appSecret, redirectUri }, transport);
-    const signedRequestKey = await importMetaSignedRequestKey(appSecret);
     return { status: 'ready', runtime: Object.freeze({ origin: redirect.origin, callbackPath: redirect.pathname,
-      redirectUri, cipher, adapter, signedRequestKey }) };
+      redirectUri, cipher, adapter }) };
   } catch {
     return { status: 'misconfigured' };
   }
+}
+
+/** Callbacks survive the OAuth kill switch; signing context is explicit, never guessed from OAuth. */
+export async function loadInstagramProviderSetup(env: InstagramEnv): Promise<InstagramProviderRuntime | null> {
+  if (env.INSTAGRAM_CALLBACKS_ENABLED !== 'true') return null;
+  try {
+    const secret = env.INSTAGRAM_CALLBACK_APP_SECRET;
+    const redirect = requireInstagramRedirect(env.INSTAGRAM_REDIRECT_URI ?? '');
+    if (!secret || secret.length < 16 || redirect.port ||
+        !['observe', 'verified-exchange-id'].includes(env.INSTAGRAM_CALLBACK_ID_MODE ?? '')) return null;
+    return Object.freeze({ origin: redirect.origin, signedRequestKey: await importMetaSignedRequestKey(secret),
+      idsVerified: env.INSTAGRAM_CALLBACK_ID_MODE === 'verified-exchange-id' });
+  } catch { return null; }
 }
