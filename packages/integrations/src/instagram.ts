@@ -1,7 +1,7 @@
 export const INSTAGRAM_SCOPE = 'instagram_business_basic' as const;
 export interface InstagramConfig { appId: string; appSecret: string; redirectUri: string }
 export interface InstagramProfile { userId: string; username: string }
-export interface InstagramGrant { accessToken: string; scope: typeof INSTAGRAM_SCOPE }
+export interface InstagramGrant { accessToken: string; scope: typeof INSTAGRAM_SCOPE; userId: string }
 /** Long-lived token as returned by Meta; expiresIn is in seconds from the provider's response. */
 export interface InstagramLongLivedToken { accessToken: string; expiresIn: number }
 export const INSTAGRAM_MIN_EXPIRES_IN = 3600;
@@ -70,7 +70,11 @@ export class MetaInstagramAdapter implements InstagramReadAdapter {
     const permissions = typeof grant.permissions === 'string' ? grant.permissions.split(',').map(x=>x.trim()) : [];
     if (typeof grant.access_token !== 'string' || !grant.access_token || grant.access_token.length > 8192 ||
       !permissions.includes(INSTAGRAM_SCOPE)) throw new Error('Required Instagram permission was not granted');
-    return { accessToken: grant.access_token, scope: INSTAGRAM_SCOPE };
+    // App-scoped user ID: needed to match Meta deauthorize/data-deletion callbacks. Fail closed without it.
+    const rawUser = grant.user_id;
+    const userId = typeof rawUser === 'number' && Number.isSafeInteger(rawUser) && rawUser > 0 ? String(rawUser) : rawUser;
+    if (typeof userId !== 'string' || !/^\d{1,32}$/.test(userId)) throw new Error('Invalid authorization response');
+    return { accessToken: grant.access_token, scope: INSTAGRAM_SCOPE, userId };
   }
   // Meta documents these GETs with the token (and app secret) in the query. Never log or return these URLs.
   async longLived(shortLivedToken: string): Promise<InstagramLongLivedToken> {

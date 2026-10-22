@@ -216,3 +216,94 @@ Findings from official Meta documentation:
 Consequence: Confirms that WebC Agent's local disconnect architecture is completely sound and no provider DELETE endpoint is missed. The exact payload schema and HMAC-SHA256 verification contract for Deauthorize and Data Deletion callbacks are now documented for M2-04R implementation.
 
 
+
+## D009 — M2-04R Meta deauthorize and data-deletion callbacks (H009, 2026-10-22)
+
+Agent: GitHub Copilot. Status: accepted for synthetic implementation; live OAuth stays disabled.
+
+Context: D008 recorded the signed_request contract. The official Data Deletion Request Callback page was
+rechecked directly at H009:
+- Meta POSTs a form field signed_request = <base64url sig>.<base64url payload>.
+- sig is HMAC-SHA256 of the encoded payload string, keyed with the app secret.
+- The payload holds algorithm, issued_at and the app-scoped user_id.
+- The response must be JSON {url, confirmation_code} with an alphanumeric code, and the url must give a
+  human-readable status.
+The Business Login page shows the code exchange returning user_id as a string, described as the
+"Instagram App-scoped User ID". The connection had not stored it until now.
+
+Decision:
+1. Identity mapping:
+   - complete() requires the exchange user_id: a digit string, or a JSON safe integer. Anything else
+     fails closed and nothing is stored.
+   - Store only provider_user_hash = SHA-256("webc-instagram-asid-v1:" + user_id) (hex), plus
+     connected_at.
+   - Migration 0005 adds both columns, an index, the instagram_deletion_requests table, and an audit
+     rebuild (rows copied) for provider.deauthorized and provider.data_deleted.
+   - Pre-0005 rows have no hash and cannot be matched. They were synthetic only; no live data existed.
+2. Verification (packages/security, verifyMetaSignedRequest):
+   - Body is application/x-www-form-urlencoded with exactly one signed_request field, at most 4096
+     characters. It has exactly two strict base64url parts and a 32-byte signature.
+   - The HMAC is checked with crypto.subtle.verify (constant time) using a non-extractable key imported
+     from INSTAGRAM_APP_SECRET at config load. This happens BEFORE the payload is decoded or parsed.
+   - Then: algorithm HMAC-SHA256, user_id a digit string (1-32 characters), issued_at an integer no more
+     than 5 minutes in the future and no more than 7 days old.
+   - Every failure is a generic 400 with no reflection or logging.
+3. Provider-principal store (InstagramProviderStore, no user Identity):
+   - Capability is limited to deleting credentials whose provider_user_hash matches and whose
+     connected_at <= issued_at + 5 minutes. A captured request replayed later cannot delete a newer
+     reconnection.
+   - Audit rows are written in the same D1 batch, before the delete, attributed to the connecting member
+     with the provider.* action. Only connection IDs are recorded.
+   - Tenant data is never returned. Deletion spans every organization holding that provider account,
+     because the provider user is the authority over their own grant.
+4. Routes (only when the config is ready, only on the configured HTTPS origin; fixed paths that the
+   callback path may not use):
+   - POST /oauth/instagram/deauthorize returns 200 {} on success.
+   - POST /oauth/instagram/data-deletion returns 200 {url, confirmation_code}. The code is 32 random hex
+     characters. The request is idempotent per signed payload (request_hash UNIQUE), so replays return
+     the same code.
+   - GET /oauth/instagram/deletion-status?id=<code> returns a static human-readable HTML status (CSP
+     default-src 'none', no-store, no-referrer). An unknown or invalid code returns the same generic 404.
+   - Deletion records keep no user ID or hash, only the code, a payload hash and a timestamp.
+5. Profile data is never persisted, so deleting credentials (with their hash) deletes all Meta-derived
+   data. Audits contain no Meta data.
+
+Out of scope / follow-up:
+- Verify at M2-06 with a real test account that the callback user_id equals the exchange user_id.
+- Unauthenticated GET status lookups rely on the Cloudflare edge for rate limiting.
+- An exchange already in flight when deauthorization arrives may store a credential that Meta has already
+  revoked; it is harmless and fails on use.
+- Key rotation and scheduled refresh remain NOT_STARTED.
+
+Implementation notes (H010):
+- Rows with connected_at NULL (created before migration 0005) also have no provider_user_hash, so callbacks
+  never match them; the store requires connected_at IS NOT NULL explicitly.
+- Oversize or unreadable callback bodies get the same generic hardened 400 as signature failures.
+- request_hash is SHA-256 of the payload segment with base64 padding removed, so padded and unpadded
+  encodings of one signed payload map to a single confirmation code.
+- Replay safety (from H010 code review): each callback first claims its request_hash with a random nonce
+  (INSERT ... ON CONFLICT DO NOTHING; deletion uses the new confirmation_code, deauthorize uses
+  instagram_deauthorize_requests), and the audit/DELETE statements require that exact claim via EXISTS in the
+  same atomic batch. A replay therefore never purges again, even inside the 5-minute grace window.
+  Claims are exclusive across both paths (each purge also requires NOT EXISTS in the other claim table), so
+  one signed payload authorizes at most one purge. Deauthorize claims older than 8 days are pruned (the verifier rejects them anyway).
+- Store errors after a valid signature return a generic 503 so Meta retries; nothing is partially applied
+  (single D1 batch).
+
+H010 compatibility review (GitHub Copilot, 2026-10-23), against the official Data Deletion Request Callback
+page and the Business Login page, both retrieved directly:
+- Signature handling matches Meta's reference parser: split on the first '.', HMAC-SHA256 with the app secret
+  over the payload segment exactly as received, base64url decode, JSON payload {algorithm, expires, issued_at,
+  user_id}. Response {url, confirmation_code} matches the documented shape; the code is alphanumeric (hex).
+- Changed: the reference reads only $_POST['signed_request'], so unsigned extra form fields are now ignored
+  instead of rejected (they carry no authority). A duplicated signed_request is still rejected as ambiguous.
+- Changed: callback user_id accepts a JSON number only when it is an exact safe integer, matching the
+  exchange adapter. Larger numbers would have lost precision and fail closed.
+- Kept stricter than the reference, deliberately: issued_at is required (it drives the reconnect/replay
+  guard), algorithm must be HMAC-SHA256, and the signature is checked before the payload is decoded.
+- ID mapping: Business Login documents the exchange data[0].user_id as the "Instagram App-scoped User ID"
+  (string), and the callback page says the signed request carries "an app-scoped ID". The /me field
+  user_id (professional account ID) is NOT used for matching. Equality is documented, not yet observed:
+  M2-06 must confirm it live. If it differs, callbacks match nothing (fail safe), and owner disconnect
+  remains available.
+

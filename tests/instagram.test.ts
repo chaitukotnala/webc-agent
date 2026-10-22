@@ -19,7 +19,8 @@ async function setup(withBrowserMigration = true) {
   try {
     const db = await mf.getD1Database('DB');
     const migrations = ['0001_identity_tenancy.sql','0002_instagram_foundation.sql'];
-    if (withBrowserMigration) migrations.push('0003_instagram_browser_binding.sql','0004_instagram_token_lifecycle.sql');
+    if (withBrowserMigration) migrations.push('0003_instagram_browser_binding.sql','0004_instagram_token_lifecycle.sql',
+      '0005_instagram_provider_callbacks.sql');
     for (const file of migrations) {
       for (const statement of statements(await readFile('migrations/' + file,'utf8')))
         await db.prepare(statement).run();
@@ -40,7 +41,7 @@ function fakeAdapter(): InstagramReadAdapter {
   const adapter = new MetaInstagramAdapter(config,async () => { throw new Error('No network allowed'); });
   return {
     authorizeUrl: state => adapter.authorizeUrl(state),
-    exchange: async () => ({ accessToken: 'synthetic-provider-credential', scope: 'instagram_business_basic' }),
+    exchange: async () => ({ accessToken: 'synthetic-provider-credential', scope: 'instagram_business_basic', userId: '12345' }),
     longLived: async () => ({ accessToken: 'synthetic-long-lived-credential', expiresIn: 5183944 }),
     refresh: async () => ({ accessToken: 'synthetic-refreshed-credential', expiresIn: 5183944 }),
     profile: async () => ({ userId: '12345', username: 'synthetic.studio' })
@@ -312,15 +313,16 @@ test('migrations leave old pending transactions unusable and preserve legacy cre
     await db.prepare("INSERT INTO instagram_audit_events (organization_id,id,actor_id,action,resource_id) VALUES (?,'legacy-audit','user_owner','credential.saved','existing-connection')")
       .bind(org).run();
     await db.prepare(await readFile('migrations/0003_instagram_browser_binding.sql','utf8')).run();
-    for (const statement of statements(await readFile('migrations/0004_instagram_token_lifecycle.sql','utf8')))
-      await db.prepare(statement).run();
+    for (const file of ['0004_instagram_token_lifecycle.sql','0005_instagram_provider_callbacks.sql'])
+      for (const statement of statements(await readFile('migrations/' + file,'utf8')))
+        await db.prepare(statement).run();
     const old = await db.prepare('SELECT browser_nonce_hash FROM instagram_oauth_transactions WHERE organization_id=?').bind(org).first();
     assert.equal(old?.browser_nonce_hash,null);
     const service = new InstagramService(new InstagramStore(db,identity('user_owner')),cipher,fakeAdapter(),redirect);
     const cookie = createInstagramBrowserProof(state).setCookie.split(';')[0]!;
     await assert.rejects(service.complete(org,{state,code:'synthetic-code'},cookie),/expired or invalid/);
-    const stored = await db.prepare('SELECT ciphertext,token_kind,version,issued_at,refresh_lease FROM instagram_credentials WHERE organization_id=?').bind(org).first();
-    assert.deepEqual(stored,{ciphertext,token_kind:'short',version:1,issued_at:null,refresh_lease:null});
+    const stored = await db.prepare('SELECT ciphertext,token_kind,version,issued_at,refresh_lease,provider_user_hash,connected_at FROM instagram_credentials WHERE organization_id=?').bind(org).first();
+    assert.deepEqual(stored,{ciphertext,token_kind:'short',version:1,issued_at:null,refresh_lease:null,provider_user_hash:null,connected_at:null});
     assert.deepEqual(await service.profile(org,'existing-connection'),{userId:'12345',username:'synthetic.studio'});
     assert.equal((await service.lifecycle(org,'existing-connection')).kind,'short');
     await assert.rejects(service.refresh(org,'existing-connection'),/refresh unavailable/);

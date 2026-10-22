@@ -1,10 +1,11 @@
-import { InstagramStore } from '@aiwebc/data';
+import { InstagramProviderStore, InstagramStore } from '@aiwebc/data';
 import { HttpError, type Identity } from '@aiwebc/identity';
 import { AccessDenied, clearInstagramBrowserCookie, clearInstagramCallbackResultCookie, instagramCookieName,
   parseInstagramCallback, readInstagramBrowserProof, readInstagramCallbackResult,
-  sealInstagramCallbackResult } from '@aiwebc/security';
+  sealInstagramCallbackResult, hashInstagramUserId, verifyMetaSignedRequest } from '@aiwebc/security';
 import type { D1Database } from '@cloudflare/workers-types';
-import type { InstagramRuntime } from './instagram-config.ts';
+import { INSTAGRAM_DATA_DELETION_PATH, INSTAGRAM_DEAUTHORIZE_PATH, INSTAGRAM_DELETION_STATUS_PATH,
+  type InstagramRuntime } from './instagram-config.ts';
 import { InstagramService } from './instagram-service.ts';
 
 export const INSTAGRAM_RETURN_PATH = '/?instagram=return';
@@ -151,4 +152,58 @@ export async function disconnectInstagramConnection(request: Request, org: strin
   } catch (error) {
     return toErrorResponse(error, 'Connection unavailable');
   }
+}
+
+const providerPaths = new Set([INSTAGRAM_DEAUTHORIZE_PATH, INSTAGRAM_DATA_DELETION_PATH, INSTAGRAM_DELETION_STATUS_PATH]);
+export function isInstagramProviderPath(pathname: string): boolean { return providerPaths.has(pathname); }
+
+function providerJson(body: unknown, status: number): Response {
+  const headers = sensitiveHeaders();
+  headers.set('content-type', 'application/json');
+  return new Response(JSON.stringify(body), { status, headers });
+}
+
+const statusPage = (title: string, message: string) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${title}</title></head>
+<body><main><h1>${title}</h1><p>${message}</p></main></body></html>`;
+
+/**
+ * Meta-initiated deauthorize / data-deletion callbacks and the public deletion status page. These are not
+ * authenticated by Clerk: the only principal is a valid HMAC-SHA256 signed_request from Meta. Responses never
+ * contain tenant, connection, user or credential data, and errors are generic.
+ */
+export async function handleInstagramProviderRequest(request: Request, url: URL, body: Uint8Array | null,
+  db: D1Database, runtime: InstagramRuntime, now: number): Promise<Response> {
+  const store = new InstagramProviderStore(db);
+  if (url.pathname === INSTAGRAM_DELETION_STATUS_PATH) {
+    if (request.method !== 'GET') return providerJson({ error: 'Method not allowed' }, 405);
+    const params = [...url.searchParams.keys()];
+    const code = url.searchParams.get('id') ?? '';
+    const record = params.length === 1 && params[0] === 'id' ? await store.deletionStatus(code) : null;
+    const headers = sensitiveHeaders();
+    headers.set('content-type', 'text/html; charset=utf-8');
+    // Only the server-generated, already-validated hex code is reflected.
+    return record
+      ? new Response(statusPage('Data deletion completed', `Confirmation code ${record.confirmationCode}: the Instagram ` +
+          'connection data held by WebC Agent for this account has been deleted.'), { status: 200, headers })
+      : new Response(statusPage('Request not found', 'No deletion request matches this confirmation code.'), { status: 404, headers });
+  }
+  if (request.method !== 'POST') return providerJson({ error: 'Method not allowed' }, 405);
+  if (request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/x-www-form-urlencoded' || !body)
+    return providerJson({ error: 'Invalid request' }, 400);
+  let signed;
+  let userHash: string;
+  try {
+    signed = await verifyMetaSignedRequest(new TextDecoder('utf-8', { fatal: true }).decode(body), runtime.signedRequestKey, now);
+    userHash = await hashInstagramUserId(signed.userId);
+  } catch { return providerJson({ error: 'Invalid request' }, 400); }
+  try {
+    if (url.pathname === INSTAGRAM_DEAUTHORIZE_PATH) {
+      await store.deauthorize(userHash, signed.issuedAt, signed.requestHash, now);
+      return providerJson({}, 200);
+    }
+    const record = await store.deleteData(userHash, signed.issuedAt, signed.requestHash, now);
+    return providerJson({ url: `${runtime.origin}${INSTAGRAM_DELETION_STATUS_PATH}?id=${record.confirmationCode}`,
+      confirmation_code: record.confirmationCode }, 200);
+  } catch { return providerJson({ error: 'Request unavailable' }, 503); }
 }

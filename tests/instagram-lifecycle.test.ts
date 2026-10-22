@@ -21,7 +21,7 @@ async function setup() {
   try {
     const db = await mf.getD1Database('DB');
     for (const file of ['0001_identity_tenancy.sql','0002_instagram_foundation.sql','0003_instagram_browser_binding.sql',
-      '0004_instagram_token_lifecycle.sql']) {
+      '0004_instagram_token_lifecycle.sql', '0005_instagram_provider_callbacks.sql']) {
       const sql = await readFile('migrations/' + file,'utf8');
       for (const statement of sql.match(/\s*CREATE TRIGGER[\s\S]*?\nEND;|(?!\s*CREATE TRIGGER)[^;]+;/g) ?? [])
         await db.prepare(statement).run();
@@ -46,7 +46,7 @@ function fakeAdapter(): Fake {
   return {
     calls,
     authorizeUrl: state => real.authorizeUrl(state),
-    exchange: async () => ({ accessToken: 'synthetic-short-credential', scope: 'instagram_business_basic' }),
+    exchange: async () => ({ accessToken: 'synthetic-short-credential', scope: 'instagram_business_basic', userId: '12345' }),
     longLived: async token => { calls.longLived.push(token); return { accessToken: LONG, expiresIn: 5183944 }; },
     refresh: async token => { calls.refresh.push(token); return { accessToken: 'synthetic-refreshed-credential-' + (++n), expiresIn: 5183944 }; },
     profile: async token => { calls.profile.push(token); return { userId: '12345', username: 'synthetic.studio' }; }

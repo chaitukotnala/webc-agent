@@ -285,3 +285,48 @@ Design D007. Synthetic only; live OAuth stays disabled.
   - `scripts/ui-test.mjs` covers 13 end-to-end browser checks in Chromium including dark mode, responsive layout, OAuth return flow, genuine profile display, refresh, and confirmation dialog disconnect.
   - `npm run check` passes all 39 tests, strict typecheck, and Worker/Vite builds.
 
+## Meta deauthorize and data-deletion callbacks (M2-04R) — 2026-10-22
+
+Design D009. Synthetic payloads only; live OAuth stays disabled. Key rotation and scheduled refresh are
+still open.
+
+- Identity mapping: the token exchange must return the app-scoped `user_id` (digit string, or a safe
+  integer). Otherwise nothing is stored. Only `SHA-256("webc-instagram-asid-v1:" + user_id)` and
+  `connected_at` are kept, added by migration `0005_instagram_provider_callbacks.sql`.
+- Verification (`packages/security/src/meta-signed-request.ts`):
+  - The body must be `application/x-www-form-urlencoded` and contain exactly one `signed_request` field.
+    Other fields are ignored, as in Meta's reference parser; they are not covered by the signature.
+  - The value must be two base64url segments, with a 32-byte signature.
+  - The HMAC-SHA256 over the encoded payload is checked with a non-extractable, verify-only key derived from
+    the app secret. This happens before the payload is decoded.
+  - The payload must then have algorithm `HMAC-SHA256`, a `user_id` that is a digit string (or an exact
+    safe integer, the same rule as the exchange), and an `issued_at` that is
+    no more than 7 days old and no more than 5 minutes in the future.
+- Routes, served only when the config is ready and only on the configured HTTPS origin (the OAuth redirect
+  path may not reuse them):
+  - `POST /oauth/instagram/deauthorize` returns `200 {}`.
+  - `POST /oauth/instagram/data-deletion` returns `200 {url, confirmation_code}`. The code is idempotent
+    per signed payload.
+  - `GET /oauth/instagram/deletion-status?id=<32 hex>` returns static HTML. Unknown or invalid codes get a
+    generic 404.
+  - Errors are generic (400/405/503). Every response sends `no-store`, CSP `default-src 'none'`,
+    `no-referrer` and `nosniff`.
+- Deletion (`InstagramProviderStore`, which has no user Identity):
+  - A single D1 batch writes `provider.deauthorized` / `provider.data_deleted` audits, then deletes the
+    matching credentials.
+  - This applies in every tenant that connected the account, but only to credentials with
+    `connected_at <= issued_at + 5 min`. A replayed or delayed request cannot remove a newer reconnection.
+  - Every callback first atomically claims its payload hash (with `instagram_deletion_requests` or
+    `instagram_deauthorize_requests`). Only the first claimant across both paths purges, so replays (including cross-path) never delete anything,
+    even a reconnection made within the grace window.
+  - Deletion records store only the code, a payload hash and a timestamp. No user ID or hash is kept.
+- Evidence:
+  - `tests/instagram-provider-callbacks.test.ts` covers the verifier rejection matrix, exchange `user_id`
+    validation, path collisions, and an end-to-end Worker run. The Worker run checks cross-tenant deletion
+    with audits, replay/reconnect safety, the response shape, idempotent codes, the status page, and
+    disabled/misconfigured/loopback gating. It also confirms that no secrets or identifiers leak.
+  - Mutation checks fail the tests when any of these is removed: the HMAC check, the `connected_at` guard,
+    the freshness check, or the user-hash match.
+- M2-06 must confirm live that the callback `user_id` equals the exchange `user_id`, and register these
+  URLs in the Meta app on the HTTPS staging origin.
+

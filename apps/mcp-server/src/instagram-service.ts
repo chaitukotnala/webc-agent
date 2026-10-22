@@ -1,7 +1,7 @@
 import { InstagramStore, type InstagramLifecycle } from '@aiwebc/data';
 import { HttpError } from '@aiwebc/identity';
 import { CredentialCipher, hashOAuthState, newOAuthState, createInstagramBrowserProof,
-  readInstagramBrowserProof, validateInstagramCallback, requireInstagramRedirect } from '@aiwebc/security';
+  readInstagramBrowserProof, validateInstagramCallback, requireInstagramRedirect, hashInstagramUserId } from '@aiwebc/security';
 import type { InstagramReadAdapter, InstagramProfile } from '@aiwebc/integrations';
 
 /** Stored expiry ends 10 minutes early: local receipt time is later than the provider's issuance. */
@@ -46,12 +46,15 @@ export class InstagramService {
     if (!input.code) throw new HttpError(400, 'Missing authorization response');
     await this.#store.reserve(org, this.#now());
     const grant = await this.#adapter.exchange(input.code);
+    let providerUserHash: string;
+    try { providerUserHash = await hashInstagramUserId(grant.userId); }
+    catch { throw new HttpError(502, 'Instagram connection unavailable'); }
     // Upgrade before storing: the short-lived token never reaches D1; failure stores nothing (fail closed).
     await this.#store.reserve(org, this.#now());
     const token = await this.#adapter.longLived(grant.accessToken);
     const received = this.#now();
     const ciphertext = await this.#cipher.seal(org, pending.connection_id, token.accessToken);
-    await this.#store.save(org, pending, ciphertext, expiryFrom(received, token.expiresIn), received);
+    await this.#store.save(org, pending, ciphertext, expiryFrom(received, token.expiresIn), received, providerUserHash);
     return { id: pending.connection_id, status: 'connected' };
   }
   /** Owner/admin-initiated, single-flight refresh. Any failure keeps the previous credential. */

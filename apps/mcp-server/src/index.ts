@@ -3,7 +3,7 @@ import { authenticate, HttpError, type Identity } from '@aiwebc/identity';
 import type { D1Database } from '@cloudflare/workers-types';
 import { handleApiRequest } from './api.ts';
 import { loadInstagramSetup, type InstagramEnv } from './instagram-config.ts';
-import { handleInstagramCallbackRedirect } from './instagram-routes.ts';
+import { handleInstagramCallbackRedirect, handleInstagramProviderRequest, isInstagramProviderPath } from './instagram-routes.ts';
 import { createAuthenticatedHandler, createHandler } from './server.ts';
 
 export interface Env extends InstagramEnv {
@@ -113,6 +113,17 @@ export default {
     if (instagram.status === 'ready' && url.origin === instagram.runtime.origin &&
         url.pathname === instagram.runtime.callbackPath)
       return handleInstagramCallbackRedirect(request, instagram.runtime, Date.now());
+    // Meta posts form-encoded server-to-server callbacks without an Origin; HMAC is the only principal.
+    if (instagram.status === 'ready' && url.origin === instagram.runtime.origin && isInstagramProviderPath(url.pathname)) {
+      if (!env.DB) return json({ error: 'Request unavailable' }, 503);
+      // Oversize or unreadable bodies arrive as null and get the same generic, hardened 400.
+      let providerBody: Uint8Array | null = null;
+      if (request.method === 'POST') {
+        try { providerBody = await boundedBody(request); }
+        catch { providerBody = null; }
+      }
+      return handleInstagramProviderRequest(request, url, providerBody, env.DB, instagram.runtime, Date.now());
+    }
     const origin = request.headers.get('origin');
     if (origin !== null && !allowedOrigins.has(origin) && origin !== appOrigin)
       return json({ error: 'Invalid origin' }, 403);

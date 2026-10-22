@@ -67,13 +67,17 @@ export class InstagramStore {
     return row;
   }
   /** Stores a long-lived credential; issuedAt is local receipt time (conservative for refresh eligibility). */
-  async save(org: string, pending: PendingInstagram, ciphertext: string, expires: number, now: number): Promise<void> {
+  async save(org: string, pending: PendingInstagram, ciphertext: string, expires: number, now: number,
+    providerUserHash: string): Promise<void> {
+    if (!/^[0-9a-f]{64}$/.test(providerUserHash)) throw unavailable();
     const result = await this.#db.batch([
-      this.#sql(`INSERT INTO instagram_credentials(organization_id,id,actor_id,ciphertext,expires_at,scope,consent,token_kind,issued_at,version)
-        SELECT organization_id,connection_id,actor_id,?,?,'instagram_business_basic','profile-v1','long',?,1
+      this.#sql(`INSERT INTO instagram_credentials(organization_id,id,actor_id,ciphertext,expires_at,scope,consent,token_kind,issued_at,version,
+        provider_user_hash,connected_at)
+        SELECT organization_id,connection_id,actor_id,?,?,'instagram_business_basic','profile-v1','long',?,1,?,?
         FROM instagram_oauth_transactions WHERE organization_id=? AND state_hash=? AND connection_id=?
         AND actor_id=? AND consumed=1 AND expires_at>? AND ${this.#gate()}`,
-        [ciphertext, expires, now, org, pending.state_hash, pending.connection_id, this.#identity.subject, now, org, this.#identity.subject]),
+        [ciphertext, expires, now, providerUserHash, now, org, pending.state_hash, pending.connection_id, this.#identity.subject, now,
+          org, this.#identity.subject]),
       this.#audit(org, 'credential.saved', pending.connection_id),
       this.#sql('DELETE FROM instagram_oauth_transactions WHERE organization_id=? AND state_hash=? AND actor_id=? AND ' + this.#gate(),
         [org, pending.state_hash, this.#identity.subject, org, this.#identity.subject])
@@ -178,5 +182,76 @@ export class InstagramStore {
       this.#audit(org, 'connection.disconnected', id)
     ]);
     if (!result[1]?.meta.changes) throw unavailable();
+  }
+}
+
+/** Grace for clock skew between Meta's issued_at and our connected_at. */
+export const INSTAGRAM_PROVIDER_SKEW_MS = 5 * 60_000;
+export type InstagramProviderAction = 'provider.deauthorized' | 'provider.data_deleted';
+export interface InstagramDeletionRecord { confirmationCode: string; createdAt: number }
+
+/**
+ * Provider principal boundary for HMAC-verified Meta callbacks. It has no user Identity and exactly one
+ * capability: delete credentials of one provider account connected no later than the signed request.
+ * It never returns tenant, connection or credential data.
+ */
+const randomHex = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+
+export class InstagramProviderStore {
+  readonly #db: D1Database;
+  constructor(db: D1Database) { this.#db = db; }
+  /**
+   * Purges only when this request won its replay claim (claim nonce matches) within the same atomic batch,
+   * so a replayed signed request can never delete a connection made inside the skew grace window. Claims are
+   * exclusive across both callback paths: one signed payload authorizes at most one purge.
+   */
+  #purge(action: InstagramProviderAction, userHash: string, issuedAt: number, claimed: string, claim: [string, string, string]): D1PreparedStatement[] {
+    if (!/^[0-9a-f]{64}$/.test(userHash) || !Number.isSafeInteger(issuedAt)) throw new HttpError(400, 'Invalid request');
+    const match = `provider_user_hash=? AND connected_at IS NOT NULL AND connected_at<=? AND EXISTS (${claimed})`;
+    const cutoff = issuedAt + INSTAGRAM_PROVIDER_SKEW_MS;
+    return [
+      // Audit first, in the same batch, attributed to the member who connected the account; IDs only.
+      this.#db.prepare(`INSERT INTO instagram_audit_events(organization_id,id,actor_id,action,resource_id)
+        SELECT organization_id,lower(hex(randomblob(16))),actor_id,?,id FROM instagram_credentials WHERE ${match}`)
+        .bind(action, userHash, cutoff, ...claim),
+      this.#db.prepare(`DELETE FROM instagram_credentials WHERE ${match}`).bind(userHash, cutoff, ...claim)
+    ];
+  }
+  /** Returns how many connections were removed (for tests/telemetry only; never sent to Meta). Replays are no-ops. */
+  async deauthorize(userHash: string, issuedAt: number, requestHash: string, now: number): Promise<number> {
+    if (!/^[0-9a-f]{64}$/.test(requestHash)) throw new HttpError(400, 'Invalid request');
+    const claim = randomHex();
+    const claimed = 'SELECT 1 FROM instagram_deauthorize_requests WHERE request_hash=? AND claim=? AND NOT EXISTS ' +
+      '(SELECT 1 FROM instagram_deletion_requests WHERE request_hash=?)';
+    const result = await this.#db.batch([
+      // Signed requests older than the verifier's 7-day window are rejected anyway; keep the table bounded.
+      this.#db.prepare('DELETE FROM instagram_deauthorize_requests WHERE created_at<?').bind(now - 8 * 86_400_000),
+      this.#db.prepare(`INSERT INTO instagram_deauthorize_requests(request_hash,claim,created_at) VALUES (?,?,?)
+        ON CONFLICT(request_hash) DO NOTHING`).bind(requestHash, claim, now),
+      ...this.#purge('provider.deauthorized', userHash, issuedAt, claimed, [requestHash, claim, requestHash])
+    ]);
+    return result[3]?.meta.changes ?? 0;
+  }
+  /** Idempotent per signed payload: a replay returns the original confirmation code. */
+  async deleteData(userHash: string, issuedAt: number, requestHash: string, now: number): Promise<InstagramDeletionRecord> {
+    if (!/^[0-9a-f]{64}$/.test(requestHash)) throw new HttpError(400, 'Invalid request');
+    const code = randomHex();
+    const claimed = 'SELECT 1 FROM instagram_deletion_requests WHERE request_hash=? AND confirmation_code=? AND NOT EXISTS ' +
+      '(SELECT 1 FROM instagram_deauthorize_requests WHERE request_hash=?)';
+    const result = await this.#db.batch([
+      this.#db.prepare(`INSERT INTO instagram_deletion_requests(confirmation_code,request_hash,status,created_at)
+        VALUES (?,?,'completed',?) ON CONFLICT(request_hash) DO NOTHING`).bind(code, requestHash, now),
+      ...this.#purge('provider.data_deleted', userHash, issuedAt, claimed, [requestHash, code, requestHash]),
+      this.#db.prepare('SELECT confirmation_code,created_at FROM instagram_deletion_requests WHERE request_hash=?').bind(requestHash)
+    ]);
+    const row = result[3]?.results[0] as { confirmation_code: string; created_at: number } | undefined;
+    if (!row) throw new HttpError(500, 'Deletion unavailable');
+    return { confirmationCode: row.confirmation_code, createdAt: row.created_at };
+  }
+  async deletionStatus(code: string): Promise<InstagramDeletionRecord | null> {
+    if (!/^[0-9a-f]{32}$/.test(code)) return null;
+    const row = await this.#db.prepare('SELECT confirmation_code,created_at FROM instagram_deletion_requests WHERE confirmation_code=?')
+      .bind(code).first<{ confirmation_code: string; created_at: number }>();
+    return row ? { confirmationCode: row.confirmation_code, createdAt: row.created_at } : null;
   }
 }
