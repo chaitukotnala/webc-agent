@@ -2,9 +2,15 @@ export const INSTAGRAM_SCOPE = 'instagram_business_basic' as const;
 export interface InstagramConfig { appId: string; appSecret: string; redirectUri: string }
 export interface InstagramProfile { userId: string; username: string }
 export interface InstagramGrant { accessToken: string; scope: typeof INSTAGRAM_SCOPE }
+/** Long-lived token as returned by Meta; expiresIn is in seconds from the provider's response. */
+export interface InstagramLongLivedToken { accessToken: string; expiresIn: number }
+export const INSTAGRAM_MIN_EXPIRES_IN = 3600;
+export const INSTAGRAM_MAX_EXPIRES_IN = 61 * 86_400;
 export interface InstagramReadAdapter {
   authorizeUrl(state: string): string;
   exchange(code: string): Promise<InstagramGrant>;
+  longLived(shortLivedToken: string): Promise<InstagramLongLivedToken>;
+  refresh(longLivedToken: string): Promise<InstagramLongLivedToken>;
   profile(token: string): Promise<InstagramProfile>;
 }
 function object(value: unknown): Record<string, unknown> {
@@ -65,6 +71,28 @@ export class MetaInstagramAdapter implements InstagramReadAdapter {
     if (typeof grant.access_token !== 'string' || !grant.access_token || grant.access_token.length > 8192 ||
       !permissions.includes(INSTAGRAM_SCOPE)) throw new Error('Required Instagram permission was not granted');
     return { accessToken: grant.access_token, scope: INSTAGRAM_SCOPE };
+  }
+  // Meta documents these GETs with the token (and app secret) in the query. Never log or return these URLs.
+  async longLived(shortLivedToken: string): Promise<InstagramLongLivedToken> {
+    return this.#lifecycle('https://graph.instagram.com/access_token',
+      { grant_type: 'ig_exchange_token', client_secret: this.#config.appSecret, access_token: shortLivedToken });
+  }
+  async refresh(longLivedToken: string): Promise<InstagramLongLivedToken> {
+    return this.#lifecycle('https://graph.instagram.com/refresh_access_token',
+      { grant_type: 'ig_refresh_token', access_token: longLivedToken });
+  }
+  async #lifecycle(endpoint: string, params: Record<string, string>): Promise<InstagramLongLivedToken> {
+    if (!params.access_token || params.access_token.length > 8192) throw new Error('Credential unavailable');
+    const url = new URL(endpoint);
+    url.search = new URLSearchParams(params).toString();
+    const result = await this.#request(url.href, { method: 'GET' });
+    const expiresIn = result.expires_in;
+    if (typeof result.access_token !== 'string' || !result.access_token || result.access_token.length > 8192 ||
+      typeof result.token_type !== 'string' || result.token_type.toLowerCase() !== 'bearer' ||
+      typeof expiresIn !== 'number' || !Number.isInteger(expiresIn) ||
+      expiresIn < INSTAGRAM_MIN_EXPIRES_IN || expiresIn > INSTAGRAM_MAX_EXPIRES_IN)
+      throw new Error('Invalid Instagram token response');
+    return { accessToken: result.access_token, expiresIn };
   }
   async profile(token: string): Promise<InstagramProfile> {
     // Token in Authorization, never a URL/query that could enter URL logs.

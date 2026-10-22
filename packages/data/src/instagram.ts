@@ -2,11 +2,22 @@ import type { D1Database, D1PreparedStatement } from '@cloudflare/workers-types'
 import { HttpError, type Identity } from '@aiwebc/identity';
 
 const unavailable = () => new HttpError(404, 'Connection unavailable');
+const refreshUnavailable = () => new HttpError(409, 'Credential refresh unavailable');
+/** Meta: a long-lived token can be refreshed only once it is at least 24 hours old (and unexpired). */
+export const INSTAGRAM_REFRESH_MIN_AGE_MS = 24 * 3_600_000;
+export const INSTAGRAM_REFRESH_LEASE_MS = 60_000;
+const REFRESH_DUE_WINDOW_MS = 10 * 86_400_000;
 export interface PendingInstagram {
   state_hash: string; connection_id: string; redirect_uri: string; expires_at: number;
 }
 export interface StoredInstagram {
   id: string; ciphertext: string; expires_at: number;
+}
+export interface InstagramRefreshLease { lease: string; version: number; ciphertext: string }
+/** Non-secret lifecycle view; safe to return to an authorized owner/admin. */
+export interface InstagramLifecycle {
+  id: string; kind: 'short' | 'long'; expiresAt: number; expired: boolean;
+  refreshableAt: number | null; refreshDue: boolean; refreshing: boolean;
 }
 
 /** Internal credential boundary. Never serialize these rows into API/tool responses. */
@@ -55,13 +66,14 @@ export class InstagramStore {
     if (!row) throw new HttpError(400, 'Connection attempt expired or invalid');
     return row;
   }
+  /** Stores a long-lived credential; issuedAt is local receipt time (conservative for refresh eligibility). */
   async save(org: string, pending: PendingInstagram, ciphertext: string, expires: number, now: number): Promise<void> {
     const result = await this.#db.batch([
-      this.#sql(`INSERT INTO instagram_credentials(organization_id,id,actor_id,ciphertext,expires_at,scope,consent)
-        SELECT organization_id,connection_id,actor_id,?,?,'instagram_business_basic','profile-v1'
+      this.#sql(`INSERT INTO instagram_credentials(organization_id,id,actor_id,ciphertext,expires_at,scope,consent,token_kind,issued_at,version)
+        SELECT organization_id,connection_id,actor_id,?,?,'instagram_business_basic','profile-v1','long',?,1
         FROM instagram_oauth_transactions WHERE organization_id=? AND state_hash=? AND connection_id=?
         AND actor_id=? AND consumed=1 AND expires_at>? AND ${this.#gate()}`,
-        [ciphertext, expires, org, pending.state_hash, pending.connection_id, this.#identity.subject, now, org, this.#identity.subject]),
+        [ciphertext, expires, now, org, pending.state_hash, pending.connection_id, this.#identity.subject, now, org, this.#identity.subject]),
       this.#audit(org, 'credential.saved', pending.connection_id),
       this.#sql('DELETE FROM instagram_oauth_transactions WHERE organization_id=? AND state_hash=? AND actor_id=? AND ' + this.#gate(),
         [org, pending.state_hash, this.#identity.subject, org, this.#identity.subject])
@@ -75,6 +87,69 @@ export class InstagramStore {
       [org, id, now, org, this.#identity.subject]).first<StoredInstagram>();
     if (!row) throw unavailable();
     return row;
+  }
+  async connections(org: string, now: number): Promise<InstagramLifecycle[]> {
+    await this.authorize(org);
+    const result = await this.#sql(`SELECT id,token_kind,issued_at,expires_at,refresh_lease_until FROM instagram_credentials
+      WHERE organization_id=? AND consent='profile-v1' AND scope='instagram_business_basic' AND ${this.#gate()}
+      ORDER BY rowid DESC`,
+      [org, org, this.#identity.subject]).all<{ id: string; token_kind: 'short' | 'long'; issued_at: number | null;
+        expires_at: number; refresh_lease_until: number | null }>();
+    return (result.results ?? []).map(row => {
+      const expired = row.expires_at <= now;
+      const refreshableAt = row.token_kind === 'long' && row.issued_at !== null ? row.issued_at + INSTAGRAM_REFRESH_MIN_AGE_MS : null;
+      return {
+        id: row.id, kind: row.token_kind, expiresAt: row.expires_at, expired, refreshableAt,
+        refreshDue: !expired && refreshableAt !== null && now >= refreshableAt && row.expires_at - now <= REFRESH_DUE_WINDOW_MS,
+        refreshing: row.refresh_lease_until !== null && row.refresh_lease_until > now
+      };
+    });
+  }
+  async lifecycle(org: string, id: string, now: number): Promise<InstagramLifecycle> {
+    const row = await this.#sql(`SELECT id,token_kind,issued_at,expires_at,refresh_lease_until FROM instagram_credentials
+      WHERE organization_id=? AND id=? AND consent='profile-v1' AND scope='instagram_business_basic' AND ${this.#gate()}`,
+      [org, id, org, this.#identity.subject]).first<{ id: string; token_kind: 'short' | 'long'; issued_at: number | null;
+        expires_at: number; refresh_lease_until: number | null }>();
+    if (!row) throw unavailable();
+    const expired = row.expires_at <= now;
+    const refreshableAt = row.token_kind === 'long' && row.issued_at !== null ? row.issued_at + INSTAGRAM_REFRESH_MIN_AGE_MS : null;
+    return { id: row.id, kind: row.token_kind, expiresAt: row.expires_at, expired, refreshableAt,
+      refreshDue: !expired && refreshableAt !== null && now >= refreshableAt && row.expires_at - now <= REFRESH_DUE_WINDOW_MS,
+      refreshing: row.refresh_lease_until !== null && row.refresh_lease_until > now };
+  }
+  /** Single-flight claim: at most one live lease per connection; an expired lease can be taken over. */
+  async claimRefresh(org: string, id: string, now: number): Promise<InstagramRefreshLease> {
+    await this.credential(org, id, now);
+    const lease = crypto.randomUUID();
+    const row = await this.#sql(`UPDATE instagram_credentials SET refresh_lease=?, refresh_lease_until=?
+      WHERE organization_id=? AND id=? AND token_kind='long' AND issued_at IS NOT NULL AND issued_at<=?
+      AND expires_at>? AND consent='profile-v1' AND scope='instagram_business_basic'
+      AND (refresh_lease IS NULL OR refresh_lease_until IS NULL OR refresh_lease_until<=?) AND ${this.#gate()}
+      RETURNING version,ciphertext`,
+      [lease, now + INSTAGRAM_REFRESH_LEASE_MS, org, id, now - INSTAGRAM_REFRESH_MIN_AGE_MS, now, now, org, this.#identity.subject])
+      .first<{ version: number; ciphertext: string }>();
+    if (!row) throw refreshUnavailable();
+    return { lease, version: row.version, ciphertext: row.ciphertext };
+  }
+  /** Commits only if our lease and version still hold and the actor is still authorized; otherwise the caller discards the token. */
+  async commitRefresh(org: string, id: string, claim: InstagramRefreshLease, ciphertext: string, expires: number, now: number): Promise<void> {
+    const result = await this.#db.batch([
+      this.#sql(`UPDATE instagram_credentials SET ciphertext=?, expires_at=?, issued_at=?, version=version+1,
+        refresh_lease=NULL, refresh_lease_until=NULL
+        WHERE organization_id=? AND id=? AND token_kind='long' AND version=? AND refresh_lease=? AND ${this.#gate()}`,
+        [ciphertext, expires, now, org, id, claim.version, claim.lease, org, this.#identity.subject]),
+      this.#audit(org, 'credential.refreshed', id)
+    ]);
+    if (!result[0]?.meta.changes) throw unavailable();
+  }
+  /** Releases only this caller's lease; the stored credential is left unchanged. */
+  async releaseRefresh(org: string, id: string, claim: InstagramRefreshLease): Promise<void> {
+    await this.#db.batch([
+      this.#sql(`UPDATE instagram_credentials SET refresh_lease=NULL, refresh_lease_until=NULL
+        WHERE organization_id=? AND id=? AND refresh_lease=? AND ${this.#gate()}`,
+        [org, id, claim.lease, org, this.#identity.subject]),
+      this.#audit(org, 'credential.refresh_failed', id)
+    ]);
   }
   /** Durable conservative budget: all attempts (including errors) count, no automatic retries. */
   async reserve(org: string, now: number, connection?: string): Promise<void> {

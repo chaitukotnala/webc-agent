@@ -37,6 +37,10 @@ try {
   let failedSave = false;
   let conflictOnce = false;
   let delayStudio = false;
+  let instagramEnabled = false;
+  let instagramConnections = [];
+  const instagramProfile = { userId: '12345', username: 'thecreative.studio' };
+
   await page.route('**/*',async route => {
     const url = new URL(route.request().url());
     if (!['127.0.0.1','localhost'].includes(url.hostname)) { await route.abort(); return; }
@@ -48,10 +52,28 @@ try {
     if (path === '/api/organizations') result = { organizations: [
       {id:'org-studio',name:'The Creative Studio',role:'owner'}, {id:'org-other',name:'Second workspace',role:'member'}
     ] };
-    else if (path.endsWith('/connections')) result = { connections: [
+    else if (path.endsWith('/connections') && !path.includes('/instagram/')) result = { connections: [
       { id:'sample-instagram',provider:'instagram',status:'mock' },{id:'sample-linkedin',provider:'linkedin',status:'mock'}
     ] };
-    else if (path.endsWith('/drafts') && method === 'GET') {
+    else if (path.endsWith('/instagram') && method === 'GET') {
+      result = { provider: 'instagram', status: instagramEnabled ? 'configured' : 'not-configured',
+        liveOAuthEnabled: instagramEnabled, firstAction: 'profile.read', scope: 'instagram_business_basic' };
+    } else if (path.endsWith('/instagram/connections') && method === 'GET') {
+      result = { connections: path.includes('org-studio') && instagramEnabled ? instagramConnections : [] };
+    } else if (path.endsWith('/instagram/start') && method === 'POST') {
+      result = { authorizationUrl: 'http://127.0.0.1:5174/?instagram=return&state=synthetic-oauth-state-xyz' };
+    } else if (path.endsWith('/instagram/callback') && method === 'POST') {
+      instagramConnections = [{ id: 'conn-1', kind: 'long', expiresAt: Date.now() + 5184000000, expired: false, refreshableAt: Date.now() + 86400000, refreshDue: true, refreshing: false }];
+      result = { connection: { id: 'conn-1', status: 'connected' } };
+    } else if (path.includes('/instagram/connections/conn-1/profile') && method === 'POST') {
+      result = { profile: instagramProfile };
+    } else if (path.includes('/instagram/connections/conn-1/refresh') && method === 'POST') {
+      if (instagramConnections.length) instagramConnections[0] = { ...instagramConnections[0], refreshDue: false };
+      result = { refreshed: true, connection: { id: 'conn-1', expiresAt: Date.now() + 5184000000 } };
+    } else if (path.includes('/instagram/connections/conn-1') && method === 'DELETE') {
+      instagramConnections = [];
+      result = { disconnected: true };
+    } else if (path.endsWith('/drafts') && method === 'GET') {
       result = { drafts: path.includes('org-studio') ? drafts : [] };
       if (delayStudio && path.includes('org-studio')) await new Promise(r=>setTimeout(r,500));
     } else if (path.endsWith('/drafts') && method === 'POST') {
@@ -186,6 +208,26 @@ try {
   assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),'light');
   await page.waitForFunction(()=>getComputedStyle(document.querySelector('.wordmark img')).filter==='none');
   check('Light/dark switch is keyboard accessible, persists, and inverts the logo');
+
+  // Live Instagram flow test
+  instagramEnabled = true;
+  await page.reload();
+  await page.getByRole('heading',{name:'The Creative Studio',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Connect Instagram',exact:true}).waitFor();
+  check('Instagram button enabled when configured for owner');
+  await page.getByRole('button',{name:'Connect Instagram',exact:true}).click();
+  await page.getByRole('heading',{name:'Connected Instagram Account',exact:true}).waitFor();
+  await page.getByText('@thecreative.studio', {exact:false}).waitFor();
+  check('OAuth callback completion displays genuine connected Instagram profile');
+  await page.getByRole('button',{name:'Refresh',exact:true}).click();
+  await page.getByRole('button',{name:'Disconnect',exact:true}).click();
+  const disconnectDialog = page.getByRole('dialog');
+  assert.equal(await disconnectDialog.isVisible(), true);
+  await disconnectDialog.getByRole('button',{name:'Disconnect',exact:true}).click();
+  await disconnectDialog.waitFor({state:'hidden'});
+  await page.getByRole('button',{name:'Connect Instagram',exact:true}).waitFor();
+  check('Instagram refresh and disconnect work end-to-end');
+
   assert.deepEqual(errors,[]);
   check('No browser dialogs, uncaught errors, external service calls or real credentials');
   await writeFile('work/ui-test/results.json',JSON.stringify({mode:'synthetic authentication and API fixtures',checks},null,2));

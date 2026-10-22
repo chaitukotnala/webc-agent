@@ -11,6 +11,7 @@ import { handleApiRequest } from '../apps/mcp-server/src/api.ts';
 const redirect = 'https://webc.example.test/oauth/instagram/callback';
 const config = { appId: '123456', appSecret: 'synthetic-test-secret', redirectUri: redirect };
 const identity = (subject: string) => ({ subject, tokenId: 'synthetic-session-id' });
+const statements = (sql: string) => sql.match(/\s*CREATE TRIGGER[\s\S]*?\nEND;|(?!\s*CREATE TRIGGER)[^;]+;/g) ?? [];
 async function setup(withBrowserMigration = true) {
   const mf = new Miniflare(convertV4MiniflareOptions({
     script: 'export default {}', modules: true, d1Databases: { DB: 'instagram-test-' + crypto.randomUUID() }
@@ -18,10 +19,9 @@ async function setup(withBrowserMigration = true) {
   try {
     const db = await mf.getD1Database('DB');
     const migrations = ['0001_identity_tenancy.sql','0002_instagram_foundation.sql'];
-    if (withBrowserMigration) migrations.push('0003_instagram_browser_binding.sql');
+    if (withBrowserMigration) migrations.push('0003_instagram_browser_binding.sql','0004_instagram_token_lifecycle.sql');
     for (const file of migrations) {
-      const sql = await readFile('migrations/' + file,'utf8');
-      for (const statement of sql.match(/\s*CREATE TRIGGER[\s\S]*?\nEND;|(?!\s*CREATE TRIGGER)[^;]+;/g) ?? [])
+      for (const statement of statements(await readFile('migrations/' + file,'utf8')))
         await db.prepare(statement).run();
     }
     const owner = new Store(db,identity('user_owner'));
@@ -41,6 +41,8 @@ function fakeAdapter(): InstagramReadAdapter {
   return {
     authorizeUrl: state => adapter.authorizeUrl(state),
     exchange: async () => ({ accessToken: 'synthetic-provider-credential', scope: 'instagram_business_basic' }),
+    longLived: async () => ({ accessToken: 'synthetic-long-lived-credential', expiresIn: 5183944 }),
+    refresh: async () => ({ accessToken: 'synthetic-refreshed-credential', expiresIn: 5183944 }),
     profile: async () => ({ userId: '12345', username: 'synthetic.studio' })
   };
 }
@@ -232,10 +234,10 @@ test('expired or corrupted credentials stop profile calls before provider access
     const connection = await complete(service,org,{
       state:stateFrom(await service.begin(org,'profile-v1')),code:'synthetic-code'
     });
-    now += 30 * 60000;
+    now += 61 * 86_400_000;
     await assert.rejects(service.profile(org,connection.id),/Connection unavailable/);
     assert.equal(reads,0);
-    now -= 30 * 60000;
+    now -= 61 * 86_400_000;
     await db.prepare("UPDATE instagram_credentials SET ciphertext='invalid-envelope' WHERE organization_id=? AND id=?")
       .bind(org,connection.id).run();
     await assert.rejects(service.profile(org,connection.id),/Credential unavailable/);
@@ -297,7 +299,7 @@ test('browser binding rejects missing, wrong-browser and ambiguous cookies witho
   } finally { await mf.dispose(); }
 });
 
-test('migration leaves old pending transactions unusable without altering stored credentials', async () => {
+test('migrations leave old pending transactions unusable and preserve legacy credentials and audits', async () => {
   const {mf,db,org,cipher} = await setup(false);
   try {
     const state = newOAuthState();
@@ -307,15 +309,24 @@ test('migration leaves old pending transactions unusable without altering stored
       .bind(org,await hashOAuthState(state),redirect,expires).run();
     await db.prepare("INSERT INTO instagram_credentials (organization_id,id,actor_id,ciphertext,expires_at,scope,consent) VALUES (?,'existing-connection','user_owner',?,?,'instagram_business_basic','profile-v1')")
       .bind(org,ciphertext,expires).run();
+    await db.prepare("INSERT INTO instagram_audit_events (organization_id,id,actor_id,action,resource_id) VALUES (?,'legacy-audit','user_owner','credential.saved','existing-connection')")
+      .bind(org).run();
     await db.prepare(await readFile('migrations/0003_instagram_browser_binding.sql','utf8')).run();
+    for (const statement of statements(await readFile('migrations/0004_instagram_token_lifecycle.sql','utf8')))
+      await db.prepare(statement).run();
     const old = await db.prepare('SELECT browser_nonce_hash FROM instagram_oauth_transactions WHERE organization_id=?').bind(org).first();
     assert.equal(old?.browser_nonce_hash,null);
     const service = new InstagramService(new InstagramStore(db,identity('user_owner')),cipher,fakeAdapter(),redirect);
     const cookie = createInstagramBrowserProof(state).setCookie.split(';')[0]!;
     await assert.rejects(service.complete(org,{state,code:'synthetic-code'},cookie),/expired or invalid/);
-    const stored = await db.prepare('SELECT ciphertext FROM instagram_credentials WHERE organization_id=?').bind(org).first();
-    assert.equal(stored?.ciphertext,ciphertext);
+    const stored = await db.prepare('SELECT ciphertext,token_kind,version,issued_at,refresh_lease FROM instagram_credentials WHERE organization_id=?').bind(org).first();
+    assert.deepEqual(stored,{ciphertext,token_kind:'short',version:1,issued_at:null,refresh_lease:null});
     assert.deepEqual(await service.profile(org,'existing-connection'),{userId:'12345',username:'synthetic.studio'});
+    assert.equal((await service.lifecycle(org,'existing-connection')).kind,'short');
+    await assert.rejects(service.refresh(org,'existing-connection'),/refresh unavailable/);
     assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM instagram_credentials').first<{n:number}>())?.n,1);
+    const audit = await db.prepare("SELECT action,resource_id FROM instagram_audit_events WHERE id='legacy-audit'").first();
+    assert.deepEqual(audit,{action:'credential.saved',resource_id:'existing-connection'});
+    await assert.rejects(db.prepare("INSERT INTO instagram_audit_events (organization_id,id,actor_id,action,resource_id) VALUES (?,'bad','user_owner','token.leaked','x')").bind(org).run());
   } finally { await mf.dispose(); }
 });

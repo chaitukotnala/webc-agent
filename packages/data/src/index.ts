@@ -178,4 +178,5 @@ export class Store {
     return result.results;
   }
 }
-export { InstagramStore, type PendingInstagram, type StoredInstagram } from './instagram.ts';
+export { InstagramStore, INSTAGRAM_REFRESH_MIN_AGE_MS, INSTAGRAM_REFRESH_LEASE_MS, type PendingInstagram, type StoredInstagram,
+  type InstagramRefreshLease, type InstagramLifecycle } from './instagram.ts';

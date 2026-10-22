@@ -12,6 +12,29 @@ interface Connection { id: string; provider: 'linkedin' | 'instagram'; status: '
 interface Member { user_id: string; role: Organization['role']; status: 'active' | 'removed' }
 interface AuditEvent { id: string; actor_id: string; action: string; resource_id: string; created_at: string }
 
+interface InstagramSetupStatus {
+  provider: 'instagram';
+  status: 'configured' | 'misconfigured' | 'not-configured';
+  liveOAuthEnabled: boolean;
+  firstAction: string;
+  scope: string;
+}
+
+interface InstagramConnectionRecord {
+  id: string;
+  kind: 'short' | 'long';
+  expiresAt: number;
+  expired: boolean;
+  refreshableAt: number | null;
+  refreshDue: boolean;
+  refreshing: boolean;
+}
+
+interface InstagramProfileRecord {
+  userId: string;
+  username: string;
+}
+
 const apiBase = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8788';
 
 function isRole(value: string): value is Organization['role'] {
@@ -58,6 +81,9 @@ function Workspace() {
   const [organizationId, setOrganizationId] = useState('');
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [connections, setConnections] = useState<Connection[]>([]);
+  const [instagramSetup, setInstagramSetup] = useState<InstagramSetupStatus | null>(null);
+  const [instagramConnections, setInstagramConnections] = useState<InstagramConnectionRecord[]>([]);
+  const [instagramProfiles, setInstagramProfiles] = useState<Record<string, InstagramProfileRecord>>({});
   const [members, setMembers] = useState<Member[]>([]);
   const [events, setEvents] = useState<AuditEvent[]>([]);
   const [section, setSection] = useState<'workspace' | 'members' | 'audit'>('workspace');
@@ -129,24 +155,105 @@ function Workspace() {
     if (!orgId) {
       setDrafts([]);
       setConnections([]);
+      setInstagramSetup(null);
+      setInstagramConnections([]);
+      setInstagramProfiles({});
       return;
     }
     setDrafts([]);
     setConnections([]);
+    setInstagramConnections([]);
     const prefix = `/api/organizations/${encodeURIComponent(orgId)}`;
-    const [draftResult, connectionResult] = await Promise.all([
+    const [draftResult, connectionResult, igResult] = await Promise.all([
       api<{ drafts: Draft[] }>(`${prefix}/drafts`),
-      api<{ connections: Connection[] }>(`${prefix}/connections`)
+      api<{ connections: Connection[] }>(`${prefix}/connections`),
+      api<InstagramSetupStatus>(`${prefix}/instagram`).catch(() => null)
     ]);
     if (activeOrg.current !== orgId) return;
     setDrafts(draftResult.drafts);
     setConnections(connectionResult.connections);
-  }, [api]);
+    setInstagramSetup(igResult);
+
+    const currentOrg = organizations.find(o => o.id === orgId);
+    if (igResult?.liveOAuthEnabled && (currentOrg?.role === 'owner' || currentOrg?.role === 'admin')) {
+      try {
+        const conns = await api<{ connections: InstagramConnectionRecord[] }>(`${prefix}/instagram/connections`);
+        if (activeOrg.current === orgId) {
+          setInstagramConnections(conns.connections);
+          for (const conn of conns.connections) {
+            api<{ profile: InstagramProfileRecord }>(
+              `${prefix}/instagram/connections/${encodeURIComponent(conn.id)}/profile`,
+              { method: 'POST' }
+            )
+              .then(res => {
+                if (activeOrg.current === orgId) {
+                  setInstagramProfiles(prev => ({ ...prev, [conn.id]: res.profile }));
+                }
+              })
+              .catch(() => {});
+          }
+        }
+      } catch {
+        if (activeOrg.current === orgId) setInstagramConnections([]);
+      }
+    } else {
+      setInstagramConnections([]);
+    }
+  }, [api, organizations]);
+
+  // OAuth return handler
+  useEffect(() => {
+    if (!isSignedIn || !organizationId) return;
+    const params = new URLSearchParams(window.location.search);
+    const instagramParam = params.get('instagram');
+    if (!instagramParam) return;
+
+    if (instagramParam === 'failed') {
+      window.history.replaceState({}, '', window.location.pathname);
+      setError('Instagram connection was cancelled or denied.');
+      return;
+    }
+
+    if (instagramParam === 'return') {
+      const state = sessionStorage.getItem('webc_instagram_pending_state') || params.get('state');
+      const targetOrg = sessionStorage.getItem('webc_instagram_pending_org') || organizationId;
+      sessionStorage.removeItem('webc_instagram_pending_state');
+      sessionStorage.removeItem('webc_instagram_pending_org');
+      window.history.replaceState({}, '', window.location.pathname);
+
+      if (!state) {
+        setError('Instagram callback is missing required state.');
+        return;
+      }
+
+      if (targetOrg && targetOrg !== organizationId) {
+        setOrganizationId(targetOrg);
+      }
+
+      setWorking(true);
+      setError('');
+      api<{ connection: { id: string; status: string } }>(
+        `/api/organizations/${encodeURIComponent(targetOrg)}/instagram/callback`,
+        { method: 'POST', body: JSON.stringify({ state }) }
+      )
+        .then(async () => {
+          await loadWorkspace(targetOrg);
+        })
+        .catch(reason => {
+          setError(message(reason));
+        })
+        .finally(() => {
+          setWorking(false);
+        });
+    }
+  }, [api, isSignedIn, loadWorkspace, organizationId]);
 
   useEffect(() => {
     if (!selected) {
       setDrafts([]);
       setConnections([]);
+      setInstagramSetup(null);
+      setInstagramConnections([]);
       return;
     }
     let active = true;
@@ -183,6 +290,66 @@ function Workspace() {
     return () => { active = false; };
   }, [loadManagement, section, selected]);
 
+  async function connectInstagram() {
+    if (!selected) return;
+    const org = selected.id;
+    setWorking(true);
+    setError('');
+    try {
+      const res = await api<{ authorizationUrl: string }>(
+        `/api/organizations/${encodeURIComponent(org)}/instagram/start`,
+        { method: 'POST', body: JSON.stringify({ consent: 'profile-v1' }) }
+      );
+      const url = new URL(res.authorizationUrl);
+      const state = url.searchParams.get('state');
+      if (state) {
+        sessionStorage.setItem('webc_instagram_pending_state', state);
+        sessionStorage.setItem('webc_instagram_pending_org', org);
+      }
+      window.location.href = res.authorizationUrl;
+    } catch (reason) {
+      setError(message(reason));
+      setWorking(false);
+    }
+  }
+
+  async function refreshInstagram(connId: string) {
+    if (!selected) return;
+    const org = selected.id;
+    setWorking(true);
+    setError('');
+    try {
+      await api(
+        `/api/organizations/${encodeURIComponent(org)}/instagram/connections/${encodeURIComponent(connId)}/refresh`,
+        { method: 'POST' }
+      );
+      await loadWorkspace(org);
+    } catch (reason) {
+      setError(message(reason));
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  function disconnectInstagram(conn: InstagramConnectionRecord) {
+    if (!selected) return;
+    const org = selected.id;
+    const prof = instagramProfiles[conn.id];
+    const label = prof?.username ? `@${prof.username}` : `Instagram connection (${conn.id.slice(0, 8)}…)`;
+    setEditor({
+      kind: 'delete',
+      heading: 'Disconnect Instagram account?',
+      title: label,
+      confirmLabel: 'Disconnect',
+      onSave: async () => {
+        await api(
+          `/api/organizations/${encodeURIComponent(org)}/instagram/connections/${encodeURIComponent(conn.id)}`,
+          { method: 'DELETE' }
+        );
+        await loadWorkspace(org);
+      }
+    });
+  }
 
   function createOrganization() {
     setEditor({ kind: 'organization', heading: 'Create a workspace', confirmLabel: 'Create workspace',
@@ -361,13 +528,46 @@ function Workspace() {
                 <div className="page-heading">
                   <div><p className="eyebrow">OVERVIEW · {selected.role.toUpperCase()}</p>
                     <h1>{selected.name}</h1></div>
-                  <span className="badge">MOCK CONNECTIONS</span>
+                  <span className="badge">{instagramConnections.length > 0 ? 'INSTAGRAM CONNECTED' : 'MOCK CONNECTIONS'}</span>
                 </div>
                 <section className="studio-intro" aria-label="Workspace overview">
                   <div><p className="eyebrow">YOUR CONTENT, CONSIDERED</p><h2>Good ideas deserve<br />a little room to grow.</h2>
                     <p>Collect your thoughts. Refine your message. Keep your team in the loop.</p></div>
                   <div className="studio-stat"><strong>{drafts.length}</strong><span>workspace drafts</span><small>Saved locally · Never auto-published</small></div>
                 </section>
+
+                {instagramConnections.length > 0 && (
+                  <>
+                    <div className="section-heading">
+                      <div><h2>Connected Instagram Account</h2><p>Official Instagram Professional account linked with read-only basic access.</p></div>
+                    </div>
+                    <div className="connection-grid">
+                      {instagramConnections.map(conn => {
+                        const prof = instagramProfiles[conn.id];
+                        const dateLabel = new Date(conn.expiresAt).toLocaleDateString();
+                        return (
+                          <article className="connection-card provider-instagram" key={conn.id}>
+                            <span className="connection-mark instagram-mark"><ProviderIcon provider="instagram" /></span>
+                            <div className="connection-copy">
+                              <h3>{prof?.username ? `@${prof.username}` : 'Instagram Professional'}</h3>
+                              <p>{conn.expired ? 'Token expired' : `Token active · Expires ${dateLabel}`}</p>
+                            </div>
+                            <span className="status-pill">{conn.expired ? 'Expired' : conn.refreshing ? 'Refreshing' : conn.refreshDue ? 'Refresh due' : 'Connected'}</span>
+                            {canManageDrafts && (
+                              <div className="draft-actions">
+                                <button className="outline-button" disabled={working || conn.refreshing || conn.expired}
+                                  onClick={() => void refreshInstagram(conn.id)}>Refresh</button>
+                                <button className="quiet-button" disabled={working}
+                                  onClick={() => void disconnectInstagram(conn)}>Disconnect</button>
+                              </div>
+                            )}
+                          </article>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+
                 <div className="section-heading">
                   <div><h2>Connections</h2><p>Sample data only; no social account is linked.</p></div>
                 </div>
@@ -381,12 +581,21 @@ function Workspace() {
                   ))}
                 </div> : <div className="empty-panel">No mock connections are available.</div>}
 
-                <section className="provider-roadmap" aria-label="Instagram integration readiness">
-                  <div className="provider-label"><span className="connection-mark instagram-mark"><ProviderIcon provider="instagram" /></span><div><h3>Instagram Professional</h3><p>Official connection · In development</p></div></div>
-                  <p>The first connection will read your profile ID and username with your consent. Live sign-in is not enabled yet.</p>
-                  <button className="outline-button" disabled>Connect Instagram — coming next</button>
-                  <details><summary>What access is planned?</summary><p>Profile only first. Published-post analysis, multilingual AI feedback and generation are later milestones, not available features. Analysis will require a separate opt-in, a data-use notice and permission checks.</p></details>
-                </section>
+                {instagramConnections.length === 0 && (
+                  <section className="provider-roadmap" aria-label="Instagram integration readiness">
+                    <div className="provider-label"><span className="connection-mark instagram-mark"><ProviderIcon provider="instagram" /></span><div><h3>Instagram Professional</h3><p>{instagramSetup?.liveOAuthEnabled ? 'Official connection · Ready to connect' : 'Official connection · In development'}</p></div></div>
+                    <p>The first connection will read your profile ID and username with your consent. {instagramSetup?.liveOAuthEnabled ? 'Authorized owner or admin access required.' : 'Live sign-in is not enabled yet.'}</p>
+                    {instagramSetup?.liveOAuthEnabled && canManageDrafts ? (
+                      <button className="primary-button" disabled={working} onClick={() => void connectInstagram()}>
+                        {working ? 'Connecting…' : 'Connect Instagram'}
+                      </button>
+                    ) : (
+                      <button className="outline-button" disabled>Connect Instagram — coming next</button>
+                    )}
+                    <details><summary>What access is planned?</summary><p>Profile only first. Published-post analysis, multilingual AI feedback and generation are later milestones, not available features. Analysis will require a separate opt-in, a data-use notice and permission checks.</p></details>
+                  </section>
+                )}
+
                 <div className="section-heading draft-heading">
                   <div><h2>Content drafts</h2><p>Review or preview text. Preview never publishes.</p></div>
                   {canManageDrafts && <button className="primary-button" disabled={working}

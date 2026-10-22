@@ -4,7 +4,12 @@ import { HttpError, type Identity } from '@aiwebc/identity';
 import { listMockConnections, previewPost } from '@aiwebc/integrations';
 import type { D1Database } from '@cloudflare/workers-types';
 import type { InstagramSetup } from './instagram-config.ts';
-import { completeInstagramConnection, startInstagramConnection } from './instagram-routes.ts';
+import {
+  completeInstagramConnection, startInstagramConnection,
+  listInstagramConnections, getInstagramConnectionStatus,
+  refreshInstagramConnection, getInstagramProfile,
+  disconnectInstagramConnection
+} from './instagram-routes.ts';
 
 export interface ApiEnv { DB?: D1Database }
 export interface ApiOptions { instagram?: InstagramSetup; now?: () => number }
@@ -132,11 +137,31 @@ export async function handleApiRequest(
           liveOAuthEnabled: setup.status === 'ready',
           firstAction: 'profile.read', scope: 'instagram_business_basic',
           postAnalysis: false, multilingualCritique: false, generation: false });
-      // Only a complete server-side configuration reaches the connect routes; profile/disconnect stay closed.
-      if (setup.status === 'ready' && path.length === 5 && method === 'POST' && path[4] === 'start')
-        return await startInstagramConnection(request, await body(request), organizationId, db, identity, setup.runtime, now);
-      if (setup.status === 'ready' && path.length === 5 && method === 'POST' && path[4] === 'callback')
-        return await completeInstagramConnection(request, await body(request), organizationId, db, identity, setup.runtime, now);
+      if (setup.status === 'ready') {
+        if (path.length === 5 && method === 'POST' && path[4] === 'start')
+          return await startInstagramConnection(request, await body(request), organizationId, db, identity, setup.runtime, now);
+        if (path.length === 5 && method === 'POST' && path[4] === 'callback')
+          return await completeInstagramConnection(request, await body(request), organizationId, db, identity, setup.runtime, now);
+        if (path.length === 5 && method === 'GET' && path[4] === 'connections')
+          return await listInstagramConnections(request, organizationId, db, identity, setup.runtime, now);
+        if (path.length === 6 && path[4] === 'connections') {
+          const connectionId = path[5]!;
+          if (method === 'GET')
+            return await getInstagramConnectionStatus(request, organizationId, connectionId, db, identity, setup.runtime, now);
+          if (method === 'DELETE')
+            return await disconnectInstagramConnection(request, organizationId, connectionId, db, identity, setup.runtime, now);
+        }
+        if (path.length === 7 && path[4] === 'connections') {
+          const connectionId = path[5]!;
+          const action = path[6]!;
+          if (action === 'status' && method === 'GET')
+            return await getInstagramConnectionStatus(request, organizationId, connectionId, db, identity, setup.runtime, now);
+          if (action === 'refresh' && method === 'POST')
+            return await refreshInstagramConnection(request, organizationId, connectionId, db, identity, setup.runtime, now);
+          if (action === 'profile' && method === 'POST')
+            return await getInstagramProfile(request, organizationId, connectionId, db, identity, setup.runtime, now);
+        }
+      }
       return json({ error: 'Live Instagram connection is not enabled' }, 503);
     }
     if (path.length === 4 && path[3] === 'connections' && method === 'GET') {

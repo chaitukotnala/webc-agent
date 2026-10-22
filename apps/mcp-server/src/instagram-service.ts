@@ -1,8 +1,12 @@
-import { InstagramStore } from '@aiwebc/data';
+import { InstagramStore, type InstagramLifecycle } from '@aiwebc/data';
 import { HttpError } from '@aiwebc/identity';
 import { CredentialCipher, hashOAuthState, newOAuthState, createInstagramBrowserProof,
   readInstagramBrowserProof, validateInstagramCallback, requireInstagramRedirect } from '@aiwebc/security';
 import type { InstagramReadAdapter, InstagramProfile } from '@aiwebc/integrations';
+
+/** Stored expiry ends 10 minutes early: local receipt time is later than the provider's issuance. */
+export const INSTAGRAM_EXPIRY_MARGIN_MS = 10 * 60_000;
+const expiryFrom = (received: number, expiresIn: number) => received + expiresIn * 1000 - INSTAGRAM_EXPIRY_MARGIN_MS;
 
 /** Constructed per request by instagram-routes.ts only when the server-side Instagram config is complete.
  * Only a verified server Identity may construct its InstagramStore. No model-supplied principals. */
@@ -42,10 +46,37 @@ export class InstagramService {
     if (!input.code) throw new HttpError(400, 'Missing authorization response');
     await this.#store.reserve(org, this.#now());
     const grant = await this.#adapter.exchange(input.code);
-    // Conservative short-lived grant; refresh/long-lived exchange intentionally not implemented.
-    const ciphertext = await this.#cipher.seal(org, pending.connection_id, grant.accessToken);
-    await this.#store.save(org, pending, ciphertext, this.#now() + 30 * 60_000, this.#now());
+    // Upgrade before storing: the short-lived token never reaches D1; failure stores nothing (fail closed).
+    await this.#store.reserve(org, this.#now());
+    const token = await this.#adapter.longLived(grant.accessToken);
+    const received = this.#now();
+    const ciphertext = await this.#cipher.seal(org, pending.connection_id, token.accessToken);
+    await this.#store.save(org, pending, ciphertext, expiryFrom(received, token.expiresIn), received);
     return { id: pending.connection_id, status: 'connected' };
+  }
+  /** Owner/admin-initiated, single-flight refresh. Any failure keeps the previous credential. */
+  async refresh(org: string, id: string): Promise<{ id: string; expiresAt: number }> {
+    const claim = await this.#store.claimRefresh(org, id, this.#now());
+    try {
+      const current = await this.#cipher.open(org, id, claim.ciphertext);
+      await this.#store.reserve(org, this.#now());
+      const token = await this.#adapter.refresh(current);
+      const received = this.#now();
+      const ciphertext = await this.#cipher.seal(org, id, token.accessToken);
+      const expiresAt = expiryFrom(received, token.expiresIn);
+      // If disconnect, revocation or lease takeover happened in flight, this throws and the new token is dropped.
+      await this.#store.commitRefresh(org, id, claim, ciphertext, expiresAt, received);
+      return { id, expiresAt };
+    } catch (error) {
+      await this.#store.releaseRefresh(org, id, claim).catch(() => undefined);
+      throw error;
+    }
+  }
+  async connections(org: string): Promise<InstagramLifecycle[]> {
+    return this.#store.connections(org, this.#now());
+  }
+  async lifecycle(org: string, id: string): Promise<InstagramLifecycle> {
+    return this.#store.lifecycle(org, id, this.#now());
   }
   async profile(org: string, id: string): Promise<InstagramProfile> {
     const row = await this.#store.credential(org, id, this.#now());

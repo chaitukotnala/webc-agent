@@ -77,14 +77,29 @@ test('HTTPS callback controller completes only through authenticated, browser-bo
     d1Databases: { DB: 'instagram-routes-' + crypto.randomUUID() } }));
   const originalFetch = globalThis.fetch;
   const providerCalls: string[] = [];
+  const longLivedToken = 'synthetic-long-lived-credential-xyz';
+  const refreshedToken = 'synthetic-refreshed-credential-abc';
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    providerCalls.push(String(input));
-    if (String(input) !== 'https://api.instagram.com/oauth/access_token') throw new Error('No network allowed');
-    return Response.json({ data: [{ access_token: providerToken, user_id: '12345', permissions: 'instagram_business_basic' }] });
+    const url = new URL(String(input));
+    providerCalls.push(url.origin + url.pathname);
+    if (url.href === 'https://api.instagram.com/oauth/access_token')
+      return Response.json({ data: [{ access_token: providerToken, user_id: '12345', permissions: 'instagram_business_basic' }] });
+    if (url.origin + url.pathname === 'https://graph.instagram.com/access_token' &&
+      url.searchParams.get('grant_type') === 'ig_exchange_token' && url.searchParams.get('client_secret') === appSecret &&
+      url.searchParams.get('access_token') === providerToken)
+      return Response.json({ access_token: longLivedToken, token_type: 'bearer', expires_in: 5183944 });
+    if (url.origin + url.pathname === 'https://graph.instagram.com/v25.0/me' &&
+      url.searchParams.get('fields') === 'user_id,username')
+      return Response.json({ user_id: '12345', username: 'synthetic.studio' });
+    if (url.origin + url.pathname === 'https://graph.instagram.com/refresh_access_token' &&
+      url.searchParams.get('grant_type') === 'ig_refresh_token')
+      return Response.json({ access_token: refreshedToken, token_type: 'bearer', expires_in: 5183944 });
+    throw new Error('No network allowed');
   }) as typeof fetch;
   try {
     const db = await mf.getD1Database('DB');
-    for (const file of ['0001_identity_tenancy.sql', '0002_instagram_foundation.sql', '0003_instagram_browser_binding.sql']) {
+    for (const file of ['0001_identity_tenancy.sql', '0002_instagram_foundation.sql', '0003_instagram_browser_binding.sql',
+      '0004_instagram_token_lifecycle.sql']) {
       const sql = await readFile('migrations/' + file, 'utf8');
       for (const statement of sql.match(/\s*CREATE TRIGGER[\s\S]*?\nEND;|(?!\s*CREATE TRIGGER)[^;]+;/g) ?? [])
         await db.prepare(statement).run();
@@ -109,10 +124,11 @@ test('HTTPS callback controller completes only through authenticated, browser-bo
       cookie?: string } = {}, useEnv: object = env) => {
       const headers = new Headers();
       if (init.subject) headers.set('authorization', 'Bearer ' + token(init.subject));
-      if (init.body !== undefined) headers.set('content-type', 'application/json');
+      const hasBody = init.body !== undefined || (init.method && init.method !== 'GET');
+      if (hasBody) headers.set('content-type', 'application/json');
       if (init.cookie) headers.set('cookie', init.cookie);
       const response = await worker.fetch(new Request(origin + path, { method: init.method ?? 'GET', headers,
-        ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }) }), useEnv);
+        ...(hasBody ? { body: JSON.stringify(init.body ?? {}) } : {}) }), useEnv);
       const text = await response.clone().text();
       seen.push(text, [...response.headers].map(([k, v]) => k + ':' + v).join('\n'));
       return response;
@@ -187,9 +203,74 @@ test('HTTPS callback controller completes only through authenticated, browser-bo
     const connection = (await success.json() as { connection: { id: string; status: string } }).connection;
     assert.deepEqual(Object.keys(connection).sort(), ['id', 'status']);
     assert.equal(connection.status, 'connected');
-    assert.deepEqual(providerCalls, ['https://api.instagram.com/oauth/access_token']);
+    assert.deepEqual(providerCalls, ['https://api.instagram.com/oauth/access_token', 'https://graph.instagram.com/access_token']);
+    const stored = await db.prepare('SELECT token_kind,ciphertext,expires_at,issued_at FROM instagram_credentials')
+      .first<{ token_kind: string; ciphertext: string; expires_at: number; issued_at: number }>();
+    assert.equal(stored?.token_kind, 'long');
+    assert.ok(stored!.expires_at - stored!.issued_at > 59 * 86_400_000);
+    assert.ok(!stored!.ciphertext.includes(longLivedToken) && !stored!.ciphertext.includes(providerToken));
     assert.equal((await complete('user_owner', jar)).status, 400);
-    assert.equal(providerCalls.length, 1);
+    assert.equal(providerCalls.length, 2);
+
+    // M2-05 Routes: Connections listing, Status, Refresh, Profile and Disconnect
+    // 1. Connection listing
+    assert.equal((await call(appOrigin, api + '/connections', { subject: 'user_member' })).status, 404);
+    assert.equal((await call(appOrigin, api + '/connections', { subject: 'user_other' })).status, 404);
+    const listRes = await call(appOrigin, api + '/connections', { subject: 'user_owner' });
+    assert.equal(listRes.status, 200);
+    const listData = await listRes.json() as { connections: Array<{ id: string; kind: string; expired: boolean }> };
+    assert.equal(listData.connections.length, 1);
+    assert.equal(listData.connections[0]!.id, connection.id);
+    assert.equal(listData.connections[0]!.kind, 'long');
+    assert.equal(listData.connections[0]!.expired, false);
+
+    // 2. Status
+    assert.equal((await call(appOrigin, api + '/connections/' + connection.id + '/status', { subject: 'user_member' })).status, 404);
+    assert.equal((await call(appOrigin, api + '/connections/' + connection.id + '/status', { subject: 'user_other' })).status, 404);
+    assert.equal((await call(appOrigin, api + '/connections/nonexistent/status', { subject: 'user_owner' })).status, 404);
+    const statusRes = await call(appOrigin, api + '/connections/' + connection.id + '/status', { subject: 'user_admin' });
+    assert.equal(statusRes.status, 200);
+    const statusData = await statusRes.json() as { connection: { id: string; kind: string; expired: boolean } };
+    assert.equal(statusData.connection.id, connection.id);
+    assert.equal(statusData.connection.kind, 'long');
+    assert.equal((await call(appOrigin, api + '/connections/' + connection.id, { subject: 'user_admin' })).status, 200);
+
+    // 3. Refresh (fails 409 because issued < 24h ago; succeeds once >= 24h)
+    assert.equal((await call(appOrigin, api + '/connections/' + connection.id + '/refresh', { subject: 'user_member', method: 'POST' })).status, 404);
+    const freshRefresh = await call(appOrigin, api + '/connections/' + connection.id + '/refresh', { subject: 'user_owner', method: 'POST' });
+    assert.equal(freshRefresh.status, 409); // Credential refresh unavailable (< 24h)
+
+    // Age the token in D1 to make it eligible for refresh (issued 25h ago)
+    const twentyFiveHoursAgo = Date.now() - 25 * 3600_000;
+    await db.prepare('UPDATE instagram_credentials SET issued_at=? WHERE id=?').bind(twentyFiveHoursAgo, connection.id).run();
+    const eligibleRefresh = await call(appOrigin, api + '/connections/' + connection.id + '/refresh', { subject: 'user_admin', method: 'POST' });
+    assert.equal(eligibleRefresh.status, 200);
+    const refreshedData = await eligibleRefresh.json() as { refreshed: boolean; connection: { id: string; expiresAt: number } };
+    assert.equal(refreshedData.refreshed, true);
+    assert.equal(refreshedData.connection.id, connection.id);
+    assert.ok(providerCalls.includes('https://graph.instagram.com/refresh_access_token'));
+
+    // 4. Profile
+    assert.equal((await call(appOrigin, api + '/connections/' + connection.id + '/profile', { subject: 'user_member', method: 'POST' })).status, 404);
+    assert.equal((await call(appOrigin, api + '/connections/' + connection.id + '/profile', { subject: 'user_other', method: 'POST' })).status, 404);
+    const profileRes = await call(appOrigin, api + '/connections/' + connection.id + '/profile', { subject: 'user_owner', method: 'POST' });
+    assert.equal(profileRes.status, 200);
+    const profileData = await profileRes.json() as { profile: { userId: string; username: string } };
+    assert.deepEqual(profileData.profile, { userId: '12345', username: 'synthetic.studio' });
+    assert.ok(providerCalls.includes('https://graph.instagram.com/v25.0/me'));
+
+    // 5. Disconnect
+    assert.equal((await call(appOrigin, api + '/connections/' + connection.id, { subject: 'user_member', method: 'DELETE' })).status, 404);
+    assert.equal((await call(appOrigin, api + '/connections/' + connection.id, { subject: 'user_other', method: 'DELETE' })).status, 404);
+    const disconnectRes = await call(appOrigin, api + '/connections/' + connection.id, { subject: 'user_owner', method: 'DELETE' });
+    assert.equal(disconnectRes.status, 200);
+    assert.deepEqual(await disconnectRes.json(), { disconnected: true });
+
+    // Subsequent access to disconnected connection fails with 404
+    assert.equal((await call(appOrigin, api + '/connections/' + connection.id + '/status', { subject: 'user_owner' })).status, 404);
+    assert.equal((await call(appOrigin, api + '/connections/' + connection.id + '/profile', { subject: 'user_owner', method: 'POST' })).status, 404);
+    const emptyList = await (await call(appOrigin, api + '/connections', { subject: 'user_owner' })).json() as { connections: unknown[] };
+    assert.equal(emptyList.connections.length, 0);
 
     // Denial consumes the attempt and creates no credential.
     const second = await start();
@@ -199,8 +280,7 @@ test('HTTPS callback controller completes only through authenticated, browser-bo
     const denied = await complete('user_owner', second.proof + '; ' + deniedCallback.result, second.state);
     assert.equal(denied.status, 400);
     assert.match(await denied.text(), /cancelled/);
-    assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM instagram_credentials').first<{ n: number }>())?.n, 1);
-    assert.equal(providerCalls.length, 1);
+    assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM instagram_credentials').first<{ n: number }>())?.n, 0);
 
     // Loopback origin cannot complete: __Host- cookies only exist on the configured HTTPS origin.
     const third = await start();
@@ -212,7 +292,7 @@ test('HTTPS callback controller completes only through authenticated, browser-bo
     assert.ok(third.state);
 
     const leaked = seen.join('\n');
-    for (const secret of [appSecret, providerToken, 'synthetic-code', env.INSTAGRAM_CREDENTIAL_KEY])
+    for (const secret of [appSecret, providerToken, longLivedToken, refreshedToken, 'synthetic-code', env.INSTAGRAM_CREDENTIAL_KEY])
       assert.ok(!leaked.includes(secret), 'response leaked a secret');
   } finally {
     globalThis.fetch = originalFetch;

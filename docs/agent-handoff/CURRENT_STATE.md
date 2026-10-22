@@ -1,97 +1,89 @@
 # Current state
 
-Checkpoint: H005 — 2026-10-22 (Asia/Calcutta)
-Agent: GitHub Copilot
-Active task: none claimed. M2-03 server controller DONE (synthetic). Next: M2-04 (see Exact next step).
+Checkpoint: H008 — 2026-10-22 (Asia/Calcutta)
+Agent: Antigravity
+Active task: none claimed. M2-05 Instagram connection UI and API routes DONE (synthetic, design D007).
 Repository: C:\my apps\AIwebC\webc-agent
-Branch: m1-identity-tenant-isolation
-Git: everything below is captured in the local H005 checkpoint commit on this branch (parent 3efdbdd).
-It has not been pushed or merged; run git log -1 for the hash.
+Branch: m2-instagram-oauth
+Git:
+- Switched to branch `m2-instagram-oauth` from `m1-identity-tenant-isolation`.
+- HEAD is local commit d4837e2 (parent 3efdbdd). Not pushed or merged.
+- Reviewed Git checkpoint for M2-04 is prepared on `m2-instagram-oauth` with secret exclusions and migration configuration verified; uncommitted working tree preserved awaiting owner approval to commit.
 
 ## Verified working-tree evidence
 
 - M1: Clerk Bearer verification (jti-based Identity, 5 s skew), D1 membership predicates, draft version
   checks and MCP mock behavior are present and covered by tests.
-- Copilot's approved UI is unchanged in M2: theme.tsx, light/dark tokens, sticky header, inverted logo,
-  ThemeToggle, EditorDialog. At H005, all 10 tracked UI/lockfile hashes match
-  work/handoff-baseline-hashes.json. Only scripts/check-boundaries.mjs differs (Codex's handoff check).
-- M2-02 (DONE): per-attempt __Host- browser proof, migration 0003, strict callback parser, and
-  browser-bound atomic D1 consumption.
-- M2-03 (DONE, synthetic only), decision D005:
-  - apps/mcp-server/src/instagram-config.ts: loadInstagramSetup returns disabled, misconfigured or
-    ready. It is ready only when INSTAGRAM_OAUTH_ENABLED is exactly "true" and all server secrets are
-    valid.
-  - apps/mcp-server/src/instagram-routes.ts:
-    - Unauthenticated GET callback: seals the result into __Host-webc-igcb-<state> (SameSite=Strict,
-      120 s), then 303 to /?instagram=return, or /?instagram=failed.
-    - Authenticated POST start and POST callback: cookies cleared on every outcome; returns {connection}
-      only.
-  - CredentialCipher.sealCallback/openCallback: domain-separated AAD (state + browser nonce).
-  - api.ts: readiness reports configured, misconfigured or not-configured. Connect routes run only when
-    ready; profile/disconnect stay 503.
-  - index.ts: when ready, the configured HTTPS redirect origin is the one extra allowed origin and the
-    one extra Clerk authorized party. authenticate() accepts extra parties only as server config,
-    HTTPS-only. Disabled behavior is the unchanged loopback-only M1 policy.
-- No live Meta call, no real credentials, no SPA connect button yet, no profile UI.
+- Copilot's approved UI is preserved: theme.tsx, light/dark tokens, sticky header, inverted logo,
+  ThemeToggle, EditorDialog, responsive mobile/tablet layout.
+- M2-02 (DONE): per-attempt __Host- browser proof, migration 0003, browser-bound atomic D1 consumption.
+- M2-03 (DONE, synthetic): config-gated HTTPS start, GET callback and POST completion (D005).
+- M2-04 (DONE, synthetic, D006): migration 0004 additive token_kind/issued_at/version/lease; strict long-lived
+  exchange and single-flight refresh leases in D1 and InstagramService.
+- M2-05 (DONE, synthetic, D007):
+  - Authorized owner/admin HTTP routes in apps/mcp-server/src/api.ts and instagram-routes.ts:
+    - GET /api/organizations/:org/instagram/connections (list connection lifecycles)
+    - GET /api/organizations/:org/instagram/connections/:id/status (single connection lifecycle)
+    - POST /api/organizations/:org/instagram/connections/:id/refresh (single-flight token refresh)
+    - POST /api/organizations/:org/instagram/connections/:id/profile (read basic profile via Meta Graph API)
+    - DELETE /api/organizations/:org/instagram/connections/:id (disconnect connection, cancel pending grants)
+  - Security gates on all Instagram routes:
+    - Verified server-side identity and owner/admin role gate (members and cross-tenant callers get 404).
+    - Requires configured HTTPS app origin via requireAppOrigin; loopback returns 409.
+    - Emits sensitiveHeaders (cache-control: no-store, CSP default-src 'none', no-referrer).
+    - Zero secret leakage: no access tokens, app secrets, or encryption keys in responses or audits.
+    - Routes stay 503 unless INSTAGRAM_OAUTH_ENABLED is 'true' and server configuration is complete.
+  - Studio SPA integration (apps/web/src/App.tsx):
+    - When live OAuth is disabled (default): retains disabled "Connect Instagram — coming next" button.
+    - When live OAuth is ready: enables "Connect Instagram" for owner/admin. POST start saves state in sessionStorage and navigates to authorizationUrl.
+    - Return handler: checks /?instagram=return, reads saved state, POSTs to /callback with Bearer token, cleans address bar with history.replaceState, and refreshes workspace.
+    - Genuine connection display: clearly separated from mock connections, displays linked account (@username), token status, expiration date, and lifecycle badges (Connected/Refresh due/Refreshing/Expired).
+    - Refresh & Disconnect: refresh triggers token renewal; disconnect confirms via native accessible EditorDialog (kind: 'delete') before removing credentials.
 
-## Changed in this increment (H004-H005)
-
-New:
-- apps/mcp-server/src/instagram-config.ts
-- apps/mcp-server/src/instagram-routes.ts
-- tests/instagram-routes.test.ts
+## Changed in this increment (H007-H008)
 
 Modified:
-- apps/mcp-server/src/index.ts, api.ts, instagram-service.ts (comment only)
-- packages/identity/src/index.ts (extraParties)
-- packages/security/src/credentials.ts, instagram-callback.ts, index.ts
-- tests/identity.test.ts (extra-party test)
-- tests/instagram.test.ts (title only)
-- apps/mcp-server/.dev.vars.example (commented, disabled Instagram placeholders)
-- docs/m2-instagram.md
-- handoff files
-
-The official Meta Business Login page was retrieved directly at H004; its facts are recorded under
-M2-01 in TASK_TRACKER.
+- packages/data/src/instagram.ts: added connections(org, now) to InstagramStore with owner/admin gate.
+- apps/mcp-server/src/instagram-service.ts: added connections(org) to InstagramService.
+- apps/mcp-server/src/instagram-routes.ts: added listInstagramConnections, getInstagramConnectionStatus,
+  refreshInstagramConnection, getInstagramProfile, disconnectInstagramConnection.
+- apps/mcp-server/src/api.ts: routed connections listing, status, refresh, profile and disconnect under
+  authorized owner/admin checks and ready-config gate.
+- apps/web/src/App.tsx: wired Instagram status query, OAuth return handler, genuine profile display,
+  refresh action, and disconnect confirmation dialog.
+- tests/instagram-routes.test.ts: tested connections listing, status, refresh eligibility, profile read,
+  disconnect, tenant/role isolation, and secret leakage.
+- scripts/ui-test.mjs: added end-to-end checks for button enablement, OAuth return, genuine profile display,
+  refresh, and disconnect confirmation dialog.
+- handoff files: D007 in DECISIONS, M2-05 DONE in TASK_TRACKER, CURRENT_STATE updated.
 
 ## Actual verification
 
 | Check | Result |
 | --- | --- |
-| npm run check at H004 (before M2-03) | PASSED: boundaries, typecheck, 30 tests 0 failed/skipped, Worker dry-run, Vite build. |
-| node scripts/smoke-synthetic.mjs at H004 | PASSED (modern + legacy MCP discovery, tenant filtering, preview). |
-| Focused M2-03 tests (instagram-routes, instagram, instagram-callback, identity, http) | PASSED at H005: 25 tests, 0 failed/skipped. |
-| npm run check at H005 | PASSED: boundaries, strict typecheck, 34 tests 0 failed/skipped, Worker dry-run 775.41 KiB, Vite build (86 modules). |
-| node scripts/smoke-synthetic.mjs at H005 | PASSED. |
-| UI/lockfile hash comparison at H005 | 10/11 unchanged; only scripts/check-boundaries.mjs differs (expected). |
-| Independent code-review agent on M2-03 files | No significant issues reported. |
-| npm run ui-test | Not re-run at H005; no apps/web files changed. |
+| npm run check at H008 | PASSED: boundaries, strict typecheck, 39 tests 0 failed/skipped, Worker dry-run 786.95 KiB, Vite build (86 modules). |
+| node scripts/ui-test.mjs at H008 | PASSED: 13/13 checks, including dark mode, responsive layout, OAuth return, genuine profile display, refresh, and disconnect. |
+| node scripts/smoke-synthetic.mjs at H008 | PASSED: modern + legacy MCP discovery, tenant filtering, preview against live local Worker. |
+| Focused Instagram route tests | PASSED: 3/3 tests covering all M2-02, M2-03, M2-04, and M2-05 route flows. |
+| Secret scan | No tokens, passwords, app secrets or keys in logs, source, or test fixtures. |
+
+## Known limitations (M2-04R / M2-06)
+
+- Staging security review: Meta redirects via top-level GET to the registered callback URI, so the authorization code briefly appears in the browser callback URL before the Worker issues an HTTP 303 redirect with no-store/no-referrer to the clean path /?instagram=return. Mitigated by single-use 1h code validity, client secret binding, and the mandatory per-attempt browser proof cookie (__Host-webc-instagram-<state>).
+- Provider-side revocation: official revoke endpoint remains unverified.
+- Deauthorize and data-deletion signed_request callbacks: not implemented (spec pending).
+- Scheduled refresh: none without verified user principal.
+- Real provider connect/disconnect requires approved Meta app, HTTPS origin, and owner authorization (M2-06).
 
 ## Blockers and restrictions
 
-The following are not authorized:
+The following remain blocked without owner approval:
 - Live Meta app setup, public HTTPS staging or tunnel, and real credentials.
 - Commit, push, merge or deploy.
 
-A real flow additionally needs a same-origin HTTPS deployment (SPA + Worker), the Clerk audience and
-authorized party for that origin, and an approved Meta app (M2-06). None of this blocks synthetic M2-04
-or M2-05 work.
-
 ## Exact next step
 
-Claim M2-04 (credential lifecycle) and implement it synthetically:
-1. Add adapter methods for the documented long-lived exchange (GET graph.instagram.com/access_token,
-   grant_type=ig_exchange_token, client_secret, token sent server-side only) and refresh
-   (GET graph.instagram.com/refresh_access_token, grant_type=ig_refresh_token; token at least 24 h old
-   and unexpired). Both carry the token in the query by Meta's design, so never log URLs. Validate
-   token_type and expires_in.
-2. In complete(): exchange the short-lived token for a long-lived one before sealing. Store the real
-   expiry instead of the fixed 30 minutes, adding a migration for refreshed_at/expires_at only if
-   needed.
-3. Make refresh single-flight per connection (conditional UPDATE on the version or refreshed_at) with
-   budget, audit and race tests.
-4. Keep provider-side revocation unclaimed until Meta documents a revoke or deauthorize endpoint
-   (M2-01).
-Then M2-05: SPA connect button and /?instagram=return handler (POST {state}, then
-history.replaceState), connection list/profile API and UI panel. Preserve the theme and layout, and
-extend scripts/ui-test.mjs.
+1. Present reviewed Git checkpoint for M2-04 and M2-05 to the owner for approval to commit on `m2-instagram-oauth`.
+2. Following approval:
+   - Commit M2-04 and M2-05 on `m2-instagram-oauth`.
+   - Proceed to M2-04R (provider-side revocation, deauthorization/data deletion signed callbacks) or M2-06 (development app registration and controlled live account testing plan).

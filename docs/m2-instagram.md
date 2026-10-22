@@ -60,8 +60,8 @@ consume the transaction. Five pending transactions per tenant limit accumulation
 AES-256-GCM uses a fresh 96-bit IV and AAD binding key ID, tenant, provider and connection. Plaintext
 tokens stay in the internal service/adapter boundary and never appear in API/MCP results or audits.
 This is a local encryption foundation, **not an integrated KMS or envelope-encryption system**.
-Unknown key versions, wrong tenants/connections/keys and tampering fail closed. Short-lived
-credentials expire locally after a conservative 30 minutes; no long-lived exchange/refresh exists.
+Unknown key versions, wrong tenants/connections/keys and tampering fail closed. Since M2-04 only the
+long-lived token is stored, with tracked provider expiry and a single-flight refresh (see the M2-04 section).
 
 Before each outbound operation, reserve a durable budget (20 attempts per tenant/minute, errors
 counted). Profile reads require stored consent and an unexpired owned connection, and recheck
@@ -176,6 +176,12 @@ verified user. The flow is therefore split:
    Both cookies are cleared on every outcome. The response is only {connection:{id,status}} or a
    generic error.
 
+Security review note: In step 2, Meta's top-level GET navigation brings the authorization code in the query
+parameters of the callback URL before the Worker issues the HTTP 303 redirect to the clean URL.
+While the authorization code briefly appears in the browser's address bar and incoming network request,
+it is promptly removed by the redirect with no-store and no-referrer headers, sealed in the result cookie,
+and requires the per-attempt __Host- browser proof cookie during consumption to prevent cross-browser injection.
+
 The controller is enabled only when INSTAGRAM_OAUTH_ENABLED is exactly "true" and all of the following
 are present and valid (server secrets, never VITE_* values):
 - INSTAGRAM_APP_ID
@@ -192,10 +198,91 @@ Start and completion return 409 on any other origin, because __Host- cookies nee
 
 Not done:
 - SPA connect button and /?instagram=return handler (M2-05).
-- Long-lived exchange, refresh and revocation (M2-04).
+- Long-lived exchange and refresh: done in M2-04 below. Provider-side revocation is still open.
 - Profile and disconnect routes.
 - A same-origin HTTPS deployment, Clerk audience for that origin, and an approved Meta app (M2-06,
   needs owner approval).
 
 Evidence: tests/instagram-routes.test.ts drives the full Worker flow over a synthetic HTTPS origin,
 using Miniflare D1 and a stubbed provider transport. No live Meta call was made.
+
+## Token lifecycle increment (M2-04) — 2026-10-22
+
+Design D006. Synthetic only; live OAuth stays disabled.
+
+- Long-lived exchange. After the code exchange, complete() reserves budget again and calls
+  GET https://graph.instagram.com/access_token with grant_type=ig_exchange_token and client_secret
+  (server-side only). Only the long-lived token is encrypted and stored; the short-lived token never
+  reaches D1. A failed or malformed upgrade stores nothing, and the OAuth state stays consumed.
+- Validation. The access token is at most 8192 characters, token_type must be bearer, and expires_in
+  must be an integer from 3600 s to 61 days. Error, redirect, oversized and malformed responses become
+  generic errors. Tokens travel in the query by Meta's design, so these URLs are never logged or
+  returned.
+- Expiry tracking. Migration 0004 adds token_kind, issued_at, version, refresh_lease and
+  refresh_lease_until. expires_at is local receipt time + expires_in - 10 minutes. Legacy rows stay
+  'short': usable until they expire, never refreshable.
+- Refresh. InstagramService.refresh(org, id) runs only for a verified owner/admin. It needs a long-lived,
+  unexpired token at least 24 hours old (Meta's rule) and calls GET
+  https://graph.instagram.com/refresh_access_token with grant_type=ig_refresh_token.
+  - Single-flight: a conditional D1 UPDATE claims a 60 s lease per connection.
+  - The commit matches lease ID and version, re-seals the token, advances expiry, issued_at and
+    version, and audits credential.refreshed.
+  - Disconnect, membership revocation or lease takeover during the provider call discards the new
+    token.
+  - Provider, budget or decryption failure keeps the old credential, releases only our own lease and
+    audits credential.refresh_failed.
+- Status. InstagramService.lifecycle(org, id) returns only kind, expiresAt, expired, refreshableAt,
+  refreshDue (refreshable and within 10 days of expiry) and refreshing. It never includes token,
+  ciphertext or lease ID.
+- Audit table rebuilt in 0004, with all existing rows copied, to allow the two new actions.
+
+Not done (M2-04 follow-ups):
+- No HTTP or MCP route exposes refresh or lifecycle yet (M2-05 UI/API).
+- No scheduled refresh: a cron job has no verified user principal.
+- No key rotation or re-encryption.
+- No provider-side revocation, because no official revoke endpoint was verified.
+- No deauthorize or data-deletion signed_request callbacks: Meta's create-app page lists these
+  dashboard URLs, but their payload and verification spec has not been retrieved.
+
+Evidence: tests/instagram-lifecycle.test.ts covers
+- the adapter endpoints and validation
+- fail-closed upgrade
+- the 24 h eligibility window
+- tenant and role gates
+- concurrent single-flight refresh
+- lease takeover with a stale commit rejected
+- disconnect or revocation during refresh
+- provider, budget and ciphertext failures
+- that no secrets appear in D1 or audits
+
+tests/instagram.test.ts covers migration preservation of legacy rows and audits. Mutation checks
+confirm that removing the lease guard, the version/lease commit check or the 24 h age check makes
+these tests fail.
+
+## Instagram Connection UI and API routes (M2-05) — 2026-10-22
+
+Design D007. Synthetic only; live OAuth stays disabled.
+
+- Authorized routes:
+  - `GET /api/organizations/:id/instagram/connections`: returns list of non-secret connection lifecycles for owner/admin.
+  - `GET /api/organizations/:id/instagram/connections/:id/status`: returns individual connection lifecycle.
+  - `POST /api/organizations/:id/instagram/connections/:id/refresh`: executes single-flight token refresh when token >= 24h old and unexpired.
+  - `POST /api/organizations/:id/instagram/connections/:id/profile`: reads `{ userId, username }` from Meta Graph API under budget and audits `profile.requested`.
+  - `DELETE /api/organizations/:id/instagram/connections/:id`: local credential deletion and pending OAuth grant cancellation in D1.
+- Authorization and boundaries:
+  - Enforces verified server-side Clerk Identity and D1 active owner/admin membership. Non-owners and cross-tenant callers receive 404 (unavailable).
+  - Enforces configured HTTPS app origin via `requireAppOrigin`; loopback attempts return 409.
+  - Returns `sensitiveHeaders` (`cache-control: no-store`, `CSP default-src 'none'`, `no-referrer`).
+  - Stays 503 unless `INSTAGRAM_OAUTH_ENABLED` is `true` and all server secrets/keys are configured.
+- Studio SPA UI (`apps/web/src/App.tsx`):
+  - Preserves approved light/dark theme, responsive layout, skip links, and native dialogs.
+  - Shows disabled "Connect Instagram — coming next" button when live OAuth is disabled.
+  - When live OAuth is enabled and caller is owner/admin: enables "Connect Instagram", saving state in sessionStorage and redirecting to `authorizationUrl`.
+  - Return handler: checks `/?instagram=return` (or `/?instagram=failed`), cleans address bar via `history.replaceState`, and completes authorization via `POST .../callback`.
+  - Genuine connection display: clearly separated from mock connections, displays linked account (`@username`), token status, expiration date, and lifecycle badges (`Connected`, `Refresh due`, `Refreshing`, `Expired`).
+  - Refresh and disconnect: refresh triggers token renewal; disconnect confirms via native accessible `EditorDialog` (`kind: 'delete'`) before removing credentials.
+- Evidence:
+  - `tests/instagram-routes.test.ts` covers connection listing, status, refresh eligibility, profile read, disconnect, role/tenant isolation, and zero secret leakage.
+  - `scripts/ui-test.mjs` covers 13 end-to-end browser checks in Chromium including dark mode, responsive layout, OAuth return flow, genuine profile display, refresh, and confirmation dialog disconnect.
+  - `npm run check` passes all 39 tests, strict typecheck, and Worker/Vite builds.
+

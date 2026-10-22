@@ -24,6 +24,14 @@ function service(db: D1Database, identity: Identity, runtime: InstagramRuntime, 
   return new InstagramService(new InstagramStore(db, identity), runtime.cipher, runtime.adapter, runtime.redirectUri, now);
 }
 
+function toErrorResponse(error: unknown, fallback = 'Instagram request failed'): Response {
+  const [status, message] = error instanceof HttpError ? [error.status, error.message]
+    : error instanceof AccessDenied ? [403, 'Forbidden'] : [502, fallback];
+  const headers = sensitiveHeaders();
+  headers.set('content-type', 'application/json');
+  return new Response(JSON.stringify({ error: message }), { status, headers });
+}
+
 /**
  * Unauthenticated provider return. No D1 write, provider call or logging happens here: the parsed result is
  * sealed into a short-lived cookie and the browser is sent to a fixed clean path without code/state.
@@ -77,5 +85,70 @@ export async function completeInstagramConnection(request: Request, input: Recor
     const [status, message] = error instanceof HttpError ? [error.status, error.message]
       : error instanceof AccessDenied ? [403, 'Forbidden'] : [502, 'Instagram connection failed'];
     return new Response(JSON.stringify({ error: message }), { status, headers });
+  }
+}
+
+export async function listInstagramConnections(request: Request, org: string,
+  db: D1Database, identity: Identity, runtime: InstagramRuntime, now: () => number): Promise<Response> {
+  requireAppOrigin(request, runtime);
+  try {
+    const connections = await service(db, identity, runtime, now).connections(org);
+    const headers = sensitiveHeaders();
+    headers.set('content-type', 'application/json');
+    return new Response(JSON.stringify({ connections }), { status: 200, headers });
+  } catch (error) {
+    return toErrorResponse(error);
+  }
+}
+
+export async function getInstagramConnectionStatus(request: Request, org: string, id: string,
+  db: D1Database, identity: Identity, runtime: InstagramRuntime, now: () => number): Promise<Response> {
+  requireAppOrigin(request, runtime);
+  try {
+    const connection = await service(db, identity, runtime, now).lifecycle(org, id);
+    const headers = sensitiveHeaders();
+    headers.set('content-type', 'application/json');
+    return new Response(JSON.stringify({ connection, status: connection }), { status: 200, headers });
+  } catch (error) {
+    return toErrorResponse(error, 'Connection unavailable');
+  }
+}
+
+export async function refreshInstagramConnection(request: Request, org: string, id: string,
+  db: D1Database, identity: Identity, runtime: InstagramRuntime, now: () => number): Promise<Response> {
+  requireAppOrigin(request, runtime);
+  try {
+    const refreshed = await service(db, identity, runtime, now).refresh(org, id);
+    const headers = sensitiveHeaders();
+    headers.set('content-type', 'application/json');
+    return new Response(JSON.stringify({ refreshed: true, connection: refreshed }), { status: 200, headers });
+  } catch (error) {
+    return toErrorResponse(error, 'Credential refresh unavailable');
+  }
+}
+
+export async function getInstagramProfile(request: Request, org: string, id: string,
+  db: D1Database, identity: Identity, runtime: InstagramRuntime, now: () => number): Promise<Response> {
+  requireAppOrigin(request, runtime);
+  try {
+    const profile = await service(db, identity, runtime, now).profile(org, id);
+    const headers = sensitiveHeaders();
+    headers.set('content-type', 'application/json');
+    return new Response(JSON.stringify({ profile }), { status: 200, headers });
+  } catch (error) {
+    return toErrorResponse(error, 'Instagram profile request failed');
+  }
+}
+
+export async function disconnectInstagramConnection(request: Request, org: string, id: string,
+  db: D1Database, identity: Identity, runtime: InstagramRuntime, now: () => number): Promise<Response> {
+  requireAppOrigin(request, runtime);
+  try {
+    await service(db, identity, runtime, now).disconnect(org, id);
+    const headers = sensitiveHeaders();
+    headers.set('content-type', 'application/json');
+    return new Response(JSON.stringify({ disconnected: true }), { status: 200, headers });
+  } catch (error) {
+    return toErrorResponse(error, 'Connection unavailable');
   }
 }

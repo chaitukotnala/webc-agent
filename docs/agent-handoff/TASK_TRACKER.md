@@ -1,7 +1,7 @@
 # Task tracker
 
-Checkpoint: H005 — 2026-10-22 (Asia/Calcutta)
-Maintainer: Codex; shared with GitHub Copilot. Status is scoped to each acceptance criterion.
+Checkpoint: H008 — 2026-10-22 (Asia/Calcutta)
+Maintainer: Antigravity; shared with GitHub Copilot and Codex. Status is scoped to each acceptance criterion.
 
 | ID | Task | Status | Dependencies / acceptance / evidence |
 | --- | --- | --- | --- |
@@ -11,8 +11,9 @@ Maintainer: Codex; shared with GitHub Copilot. Status is scoped to each acceptan
 | UI-KEEP | Preserve Copilot's approved UI | IN_PROGRESS | H005: apps/web files and package-lock.json still match work/handoff-baseline-hashes.json; only scripts/check-boundaries.mjs differs (Codex's documented handoff check). Compare again at each handoff. |
 | M2-02 | Bind OAuth attempt to initiating browser and validate callback envelope | DONE | H004 (Copilot) evidence: npm run check PASSED (boundaries, typecheck, 30 tests 0 failed/skipped, Worker dry-run 746.84 KiB, Vite build); node scripts/smoke-synthetic.mjs PASSED; pre-0003 migration row test present in tests/instagram.test.ts. Synthetic only; no route enabled. |
 | M2-03 | Wire authenticated HTTPS initiation/callback completion and clean redirect | DONE | H005 (Copilot), design D005, synthetic only. Config-gated start/GET callback/POST completion; sealed SameSite=Strict result cookie; cookies cleared on all outcomes; 303 to fixed clean path. Evidence: tests/instagram-routes.test.ts (full Worker flow on synthetic HTTPS origin: disabled/misconfigured 403/503, member/other-tenant 404, wrong user 400 without consumption, missing/tampered cookies, injected code, replay, denial, loopback 409, no secrets in responses); npm run check 34/34; smoke passed; code-review agent found no significant issues. SPA return handler moved to M2-05. |
-| M2-04 | Credential lifecycle and provider-side disconnect | NOT_STARTED | Official expiry/renewal/revocation verification; rotation boundary, renewal races, deletion, retry/rate-limit and deauthorization tests. Existing local encryption/deletion are not full lifecycle. |
-| M2-05 | Authorized connection listing/profile/status API and UI panel | NOT_STARTED | Depends on M2-04. Includes the SPA connect button (POST start, navigate to authorizationUrl) and the /?instagram=return handler (POST {state} with Bearer, then history.replaceState). Preserve current theme/layout, separate mock/real accounts; genuine profile only; role/tenant/reconnect/disconnect tests; extend scripts/ui-test.mjs. |
+| M2-04 | Instagram token lifecycle (long-lived exchange, expiry, single-flight refresh) | DONE | H007 (Copilot), design D006, synthetic only. Migration 0004 (additive + audit rebuild with row copy); adapter longLived/refresh with strict validation; complete() stores only the long-lived token (fail closed); InstagramService.refresh (owner/admin, >=24h, unexpired, D1 lease + version commit) and lifecycle (non-secret). Evidence: tests/instagram-lifecycle.test.ts (5 tests) + migration-preservation test; mutation checks (lease guard, version/lease commit, 24h age) each fail the suite; npm run check 39/39; smoke passed; code-review agent found no significant issues. No route exposes refresh/lifecycle yet (M2-05). |
+| M2-04R | Provider-side revocation, deauthorize/data-deletion callbacks, key rotation, scheduled refresh | NOT_STARTED | Split from M2-04 at H007. Needs the official signed_request payload/verification spec (create-app page only lists the dashboard URLs) and a verified revoke endpoint; scheduled refresh needs a non-user principal design; key rotation needs re-encryption plan. Do not claim provider-side disconnect until done. |
+| M2-05 | Authorized connection listing/profile/status API and UI panel | DONE | H008 (Antigravity), design D007, synthetic only. Authorized connection listing, status, single-flight refresh, profile read, and disconnect routes in apps/mcp-server/src/instagram-routes.ts and api.ts. Verified owner/admin gate, HTTPS origin requirement, sensitive headers, and zero secret leakage. Studio SPA (apps/web/src/App.tsx) handles disabled/enabled connect button, OAuth /?instagram=return completion, genuine profile display (@username), token lifecycle badges (Connected/Refresh due/Refreshing/Expired), single-flight refresh, and native confirmation dialog disconnect. Mock connections kept strictly separate. Evidence: tests/instagram-routes.test.ts covers listing, status, refresh eligibility, profile read, disconnect, role/tenant isolation, and secret leakage; scripts/ui-test.mjs covers 13 end-to-end studio checks (including dark mode, responsive layout, OAuth return, genuine account display, refresh, and disconnect); npm run check passes 39/39 tests, boundaries, typecheck, builds; smoke-synthetic passed. |
 | M2-06 | Approved development app and controlled real connect/disconnect | BLOCKED | Requires owner authorization/configuration for eligible test account, Meta app, secrets and separate HTTPS setup. No credentials or public resources used. |
 | M2-07 | M2 acceptance | BLOCKED | All brief criteria including genuine test-account connect/disconnect; synthetic tests alone cannot complete M2. |
 | LATER-AI | Opt-in published-post analysis, multilingual critique/generation | NOT_STARTED | Later milestone, separate consent/data policy/permission and quality gates; not part of current features. |
@@ -37,3 +38,17 @@ Maintainer: Codex; shared with GitHub Copilot. Status is scoped to each acceptan
 - H005 Git checkpoint (GitHub Copilot, 2026-10-22): local commit "feat: checkpoint M1 and M2 Instagram OAuth
   foundation H005" on m1-identity-tenant-isolation, created after npm run check passed 34/34, a secret scan,
   ignore verification and UI-hash checks. Not pushed or merged. Resume M2-04 from this commit.
+
+- H006 (GitHub Copilot): claimed M2-04 on top of commit d4837e2; lifecycle design recorded as D006.
+  Create-app docs confirm deauthorize/data-deletion callback URLs exist but no revoke endpoint was verified.
+
+- H007 (GitHub Copilot): M2-04 token lifecycle DONE (synthetic) per D006; follow-ups split into M2-04R.
+  npm run check 39/39, smoke passed, UI hashes unchanged, code review clean. Uncommitted, awaiting
+  owner approval to commit. Next: M2-05 (UI/API) or M2-04R once official callback spec is retrieved.
+
+- H008 (Antigravity): M2-05 Instagram connection UI and authorized API routes DONE (synthetic) per D007.
+  Switched to branch m2-instagram-oauth. Prepared reviewed checkpoint for M2-04. Implemented owner/admin
+  routes for connections listing, lifecycle status, single-flight refresh, profile read, and disconnect.
+  Wired Studio SPA with return handler, genuine profile display, token lifecycle badges, refresh action,
+  and native delete dialog confirmation. npm run check passes 39/39 tests; scripts/ui-test.mjs passes 13/13;
+  synthetic smoke passes. Live OAuth remains disabled. Ready for owner review.
