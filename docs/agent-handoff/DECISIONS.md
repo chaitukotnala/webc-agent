@@ -177,3 +177,42 @@ Decision:
 
 Consequence: M2-05 is complete for synthetic integration. Live connection with real accounts remains blocked until Meta Developer application, permissions, and HTTPS staging setup are approved (M2-06/M2-07).
 
+## D008 — Provider revocation and deauthorize / data-deletion callback specifications (H008, 2026-10-22)
+
+Agent: Antigravity. Status: accepted.
+
+Context: M2-04 follow-ups (M2-04R) and M2-01 identified outstanding questions regarding provider-side token revocation and the specifications for Meta's Deauthorize and Data Deletion Request callbacks.
+
+Findings from official Meta documentation:
+1. Provider-side token revocation:
+   - For Instagram API with Instagram Login (`graph.instagram.com`), Meta provides NO programmatic endpoint to revoke an Instagram user access token.
+   - The Facebook Graph API `DELETE /{user-id}/permissions` endpoint is only valid for Facebook Login / Facebook Pages, and returns "Unsupported delete request" when invoked with Instagram-scoped User IDs.
+   - Disconnecting from the provider side must be initiated by the user in their Instagram app account settings (`Settings > Apps and Websites` / `Website permissions`), which triggers Meta's Deauthorize Callback URL.
+   - Disconnecting on our platform (`DELETE /api/organizations/:id/instagram/connections/:id`) safely purges the local encrypted credential, cancels pending D1 transactions, and audits `credential.deleted`. This aligns with Meta's architecture.
+2. Deauthorize Callback URL:
+   - Registered in Meta App Dashboard. Meta sends an HTTP POST with a `signed_request` body parameter.
+   - The `signed_request` is a two-part dot-separated string: `<encoded_sig>.<encoded_payload>` (Base64URL).
+   - Verification: HMAC-SHA256 signature generated with the app's `client_secret` (App Secret).
+   - Decoded payload schema:
+     ```json
+     {
+       "algorithm": "HMAC-SHA256",
+       "issued_at": 1610000000,
+       "user_id": "APP-SCOPED-USER-ID"
+     }
+     ```
+   - On receipt of a valid, verified signature, our backend should look up the connection by `user_id` and cleanly delete or deauthorize the stored credential in D1.
+3. Data Deletion Request Callback URL:
+   - Registered in Meta App Dashboard. Meta sends an HTTP POST with `signed_request` in the identical HMAC-SHA256 format.
+   - Required response: HTTP 200 JSON with exact schema:
+     ```json
+     {
+       "url": "https://<app_origin>/deletion-status?id=<confirmation_code>",
+       "confirmation_code": "<alphanumeric_confirmation_code>"
+     }
+     ```
+   - The backend must initiate data purging for that `user_id` and provide an accessible status page.
+
+Consequence: Confirms that WebC Agent's local disconnect architecture is completely sound and no provider DELETE endpoint is missed. The exact payload schema and HMAC-SHA256 verification contract for Deauthorize and Data Deletion callbacks are now documented for M2-04R implementation.
+
+

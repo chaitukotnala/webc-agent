@@ -236,13 +236,12 @@ Design D006. Synthetic only; live OAuth stays disabled.
   ciphertext or lease ID.
 - Audit table rebuilt in 0004, with all existing rows copied, to allow the two new actions.
 
-Not done (M2-04 follow-ups):
-- No HTTP or MCP route exposes refresh or lifecycle yet (M2-05 UI/API).
-- No scheduled refresh: a cron job has no verified user principal.
-- No key rotation or re-encryption.
-- No provider-side revocation, because no official revoke endpoint was verified.
-- No deauthorize or data-deletion signed_request callbacks: Meta's create-app page lists these
-  dashboard URLs, but their payload and verification spec has not been retrieved.
+Status of M2-04 follow-ups:
+- HTTP and UI routes for refresh, profile and lifecycle: completed in M2-05 (D007).
+- Scheduled refresh: deferred; cron jobs lack a verified user principal.
+- Key rotation and re-encryption: deferred to post-M2 security maintenance.
+- Provider-side revocation: verified at H008 (D008) that Meta provides no programmatic revocation endpoint for Instagram Login (DELETE /{user-id}/permissions returns unsupported); disconnection occurs via user Instagram settings or local credential purge.
+- Deauthorize and data-deletion callbacks: specifications verified at H008 (D008; HMAC-SHA256 signed_request); webhook endpoints deferred to M2-04R.
 
 Evidence: tests/instagram-lifecycle.test.ts covers
 - the adapter endpoints and validation

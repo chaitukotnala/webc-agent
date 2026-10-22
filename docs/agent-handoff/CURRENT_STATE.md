@@ -7,8 +7,8 @@ Repository: C:\my apps\AIwebC\webc-agent
 Branch: m2-instagram-oauth
 Git:
 - Switched to branch `m2-instagram-oauth` from `m1-identity-tenant-isolation`.
-- HEAD is local commit d4837e2 (parent 3efdbdd). Not pushed or merged.
-- Reviewed Git checkpoint for M2-04 is prepared on `m2-instagram-oauth` with secret exclusions and migration configuration verified; uncommitted working tree preserved awaiting owner approval to commit.
+- HEAD is local commit a4322cd ("feat: M2-04 token lifecycle and M2-05 Instagram connection UI and API routes H008", parent d4837e2). Not pushed or merged.
+- Working tree is clean following approved reviewed commit of M2-04 and M2-05 increments.
 
 ## Verified working-tree evidence
 
@@ -70,8 +70,8 @@ Modified:
 ## Known limitations (M2-04R / M2-06)
 
 - Staging security review: Meta redirects via top-level GET to the registered callback URI, so the authorization code briefly appears in the browser callback URL before the Worker issues an HTTP 303 redirect with no-store/no-referrer to the clean path /?instagram=return. Mitigated by single-use 1h code validity, client secret binding, and the mandatory per-attempt browser proof cookie (__Host-webc-instagram-<state>).
-- Provider-side revocation: official revoke endpoint remains unverified.
-- Deauthorize and data-deletion signed_request callbacks: not implemented (spec pending).
+- Provider-side revocation: official research (D008) confirms graph.instagram.com provides no programmatic token revocation endpoint for Instagram Login; platform disconnection occurs via user Instagram settings (triggering deauthorize webhook) or local credential purge.
+- Deauthorize and data-deletion signed_request callbacks: specification verified (HMAC-SHA256 signed_request, D008); webhook implementation pending (M2-04R).
 - Scheduled refresh: none without verified user principal.
 - Real provider connect/disconnect requires approved Meta app, HTTPS origin, and owner authorization (M2-06).
 
@@ -79,11 +79,9 @@ Modified:
 
 The following remain blocked without owner approval:
 - Live Meta app setup, public HTTPS staging or tunnel, and real credentials.
-- Commit, push, merge or deploy.
+- Push, merge or deploy.
 
 ## Exact next step
 
-1. Present reviewed Git checkpoint for M2-04 and M2-05 to the owner for approval to commit on `m2-instagram-oauth`.
-2. Following approval:
-   - Commit M2-04 and M2-05 on `m2-instagram-oauth`.
-   - Proceed to M2-04R (provider-side revocation, deauthorization/data deletion signed callbacks) or M2-06 (development app registration and controlled live account testing plan).
+1. Review M2-04R webhook design (HMAC-SHA256 signed_request parser and deauthorize/data-deletion endpoints per D008).
+2. Await owner configuration for M2-06 (Meta Developer App, test account, and HTTPS staging setup).
