@@ -59,5 +59,14 @@ Maintainer: Antigravity; shared with GitHub Copilot and Codex. Status is scoped 
 
 - H010 (GitHub Copilot): M2-04R deauthorize/data-deletion callbacks implemented per D009, synthetic only
   (migration 0005, signed_request verifier, provider store, three fixed routes, 4 new tests). npm run check
-  43/43, smoke and ui-test 13/13 passed; 6 mutation checks caught (incl. replay and cross-path claims added after code review). apps/web untouched. Uncommitted pending
-  owner approval. Next: owner commit approval, then M2-06 (owner-gated) or M2-04R key rotation design.
+  43/43, smoke and ui-test 13/13 passed; 6 mutation checks caught (incl. replay and cross-path claims added after code review). apps/web untouched. Committed locally
+  as f26adac after the H010 review. Next: M2-06 (owner-gated) or M2-04R key rotation design.
+
+- H010 review and commit (GitHub Copilot, 2026-10-23): reverified the official data-deletion and Business
+  Login pages. Verifier aligned with Meta's reference parser: unsigned extra fields are ignored, and exact
+  numeric user_id values are accepted. Mapping uses the exchange's app-scoped user_id; equality with the
+  callback user_id is to be observed at M2-06. Re-ran: npm run check 43/43, smoke passed, ui-test 13/13,
+  7 mutation checks caught. Secret scan clean; .env/.dev.vars ignored and untracked; apps/web unchanged.
+  Local commit f26adac on m2-instagram-oauth (parent 37cd949). Not pushed, merged or deployed; live OAuth
+  disabled.
+

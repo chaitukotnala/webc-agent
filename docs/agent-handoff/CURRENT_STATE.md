@@ -7,8 +7,9 @@ key rotation and scheduled refresh remain open under M2-04R.
 Repository: C:\my apps\AIwebC\webc-agent
 Branch: m2-instagram-oauth
 Git:
-- HEAD is local commit 37cd949 (H008 research/D008, parent a4322cd). Not pushed or merged.
-- H009/H010 changes are UNCOMMITTED in the working tree (owner approval required to commit).
+- HEAD is local commit f26adac ("feat: M2-04R Instagram deauthorize and data-deletion callbacks H010",
+  parent 37cd949), created 2026-10-23 with owner approval after the H010 review. Not pushed or merged.
+- Only this commit-detail note is uncommitted in the handoff files.
 
 ## Verified working-tree evidence
 
@@ -98,12 +99,11 @@ apps/web was not touched; approved UI preserved.
 ## Blockers and restrictions
 
 The following remain blocked without owner approval:
-- Committing H009/H010, live Meta app setup, public HTTPS staging or tunnel, and real credentials.
+- Live Meta app setup, public HTTPS staging or tunnel, and real credentials.
 - Push, merge or deploy.
 
 ## Exact next step
 
-1. Owner review and approval to commit H010 (suggested: "feat: M2-04R Meta deauthorize and data-deletion callbacks H010").
-2. M2-06 (owner-gated): Meta app with Instagram Login, register redirect/deauthorize/data-deletion URLs on the
+1. M2-06 (owner-gated): Meta app with Instagram Login, register redirect/deauthorize/data-deletion URLs on the
    HTTPS staging origin, test account, Clerk audience/authorized party for that origin, wrangler secrets, then a
    live connect, refresh, disconnect, deauthorize and data-deletion run.
