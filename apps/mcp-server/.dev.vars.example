@@ -1,0 +1,2 @@
+# No credentials required. Do not add provider secrets for milestone 0.
+APP_ENV=local

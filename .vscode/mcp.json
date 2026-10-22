@@ -1,0 +1,8 @@
+{
+  "servers": {
+    "webc-local-mock": {
+      "type": "http",
+      "url": "http://127.0.0.1:8788/mcp"
+    }
+  }
+}

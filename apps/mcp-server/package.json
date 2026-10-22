@@ -1,0 +1,13 @@
+{
+  "name": "@aiwebc/mcp-server",
+  "private": true,
+  "version": "0.1.0",
+  "license": "UNLICENSED",
+  "type": "module",
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.3.1",
+    "@aiwebc/security": "*",
+    "@aiwebc/integrations": "*",
+    "zod": "4.6.7"
+  }
+}

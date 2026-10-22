@@ -1,0 +1,53 @@
+export type Scope = 'connections:read' | 'posts:preview' | 'posts:publish';
+export interface Principal {
+  readonly subject: string;
+  readonly tenantId: string;
+  readonly scopes: readonly Scope[];
+  readonly role: 'viewer' | 'editor' | 'admin';
+}
+export class AccessDenied extends Error {
+  constructor() { super('Access denied'); this.name = 'AccessDenied'; }
+}
+export function authorize(principal: Principal, tenantId: string, scope: Scope): void {
+  if (!principal.subject || !principal.tenantId || principal.tenantId !== tenantId ||
+      !principal.scopes.includes(scope)) throw new AccessDenied();
+  if (scope !== 'connections:read' && principal.role === 'viewer') throw new AccessDenied();
+  // No real writes are enabled in the scaffold, even for an administrator.
+  if (scope === 'posts:publish') throw new AccessDenied();
+}
+
+/** Development fixture, never an authentication provider. No caller-selected tenant. */
+export function localPrincipal(): Principal {
+  return Object.freeze({
+    subject: 'local-developer',
+    tenantId: 'demo-tenant',
+    scopes: Object.freeze(['connections:read', 'posts:preview'] as const),
+    role: 'editor'
+  });
+}
+
+export interface OAuthTransaction {
+  readonly state: string;
+  readonly subject: string;
+  readonly tenantId: string;
+  readonly provider: 'linkedin' | 'instagram';
+  readonly redirectUri: string;
+  readonly expiresAt: number;
+}
+/** In-memory test harness only. Replace with an atomic TTL store before OAuth is enabled. */
+export class MockOAuthTransactions {
+  #pending = new Map<string, OAuthTransaction>();
+  save(transaction: OAuthTransaction): void {
+    if (this.#pending.has(transaction.state)) throw new Error('Duplicate state');
+    this.#pending.set(transaction.state, Object.freeze({ ...transaction }));
+  }
+  consume(state: string, principal: Principal, provider: OAuthTransaction['provider'],
+    redirectUri: string, now: number): OAuthTransaction {
+    const item = this.#pending.get(state);
+    if (!item || item.expiresAt <= now || item.subject !== principal.subject ||
+        item.tenantId !== principal.tenantId || item.provider !== provider ||
+        item.redirectUri !== redirectUri) throw new AccessDenied();
+    this.#pending.delete(state);
+    return item;
+  }
+}

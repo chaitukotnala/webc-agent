@@ -1,0 +1,12 @@
+{
+  "name": "@aiwebc/integrations",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@aiwebc/security": "*",
+    "zod": "4.6.7"
+  }
+}

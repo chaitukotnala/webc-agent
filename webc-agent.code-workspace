@@ -1,0 +1,20 @@
+{
+  "folders": [
+    {
+      "name": "WebC Agent — AIWebC Technologies",
+      "path": "."
+    }
+  ],
+  "settings": {
+    "typescript.tsdk": "node_modules/typescript/lib",
+    "editor.tabSize": 2,
+    "files.eol": "\n",
+    "files.trimTrailingWhitespace": true,
+    "files.insertFinalNewline": true,
+    "search.exclude": {
+      "**/node_modules": true,
+      "**/.wrangler": true,
+      "**/dist": true
+    }
+  }
+}
