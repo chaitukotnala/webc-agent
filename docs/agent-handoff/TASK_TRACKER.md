@@ -1,10 +1,11 @@
 # Task tracker
 
-Checkpoint: H017 — 2026-10-23 (Asia/Calcutta)
+Checkpoint: H018 — 2026-10-23 (Asia/Calcutta)
 Maintainer: Antigravity; shared with GitHub Copilot and Codex. Status is scoped to each acceptance criterion.
 
 | ID | Task | Status | Dependencies / acceptance / evidence |
 | --- | --- | --- | --- |
+| M2-502 | Diagnose persistent staging OAuth 502 before source edits | DONE | H018 Codex & Antigravity: HEAD fb10c43. Staging diagnostic identified `authorization_code_exchange -> transport_or_invalid_response` caused by Cloudflare Workers runtime rejecting unsupported `redirect: "error"`. Replaced with `redirect: "manual"`, explicitly rejected HTTP 3xx responses with sanitized `redirect_rejected` diagnostic, verified no credentials forwarded or redirects followed, and added `tests/instagram-worker-runtime.test.ts` executing inside Miniflare/workerd runtime. `npm run check` PASS 60/60, UI PASS 13/13, synthetic smoke PASS. Ready for owner deployment and controlled retest. |
 | H01 | Initialize shared handoff and synchronize agent instructions | DONE | Three substantive checkpoint files, byte-identical instructions, original drift assertion preserved; H002 npm run check passed: 25 tests plus typecheck/build; initial drift failure retained in history. |
 | M2-01 | Reverify provider requirements for live activation | IN_PROGRESS | H004 (Copilot): direct official Business Login page retrieved. Confirms authorize/exchange/long-lived (graph.instagram.com/access_token, ig_exchange_token, 60 days) and refresh (refresh_access_token, ig_refresh_token, token >=24h old, unexpired); code valid 1h single-use; state optional echo; access_denied/user_denied; no PKCE parameters documented. H008 (Antigravity): confirmed no programmatic revoke endpoint exists on graph.instagram.com (DELETE /{user-id}/permissions returns unsupported for Instagram Login; disconnect is initiated in Instagram app settings); verified deauthorize and data-deletion callback specifications (HMAC-SHA256 signed_request with App Secret, D008). Live app-dashboard settings, public HTTPS staging and owner test account remain pending (M2-06). |
 | M2-BASE | Existing state, credential, profile and local disconnect foundation | DONE | Code inspected and H002 check passed 25 tests; DONE refers only to this synthetic local foundation, not live M2. |
@@ -132,3 +133,13 @@ Maintainer: Antigravity; shared with GitHub Copilot and Codex. Status is scoped 
   `npm run check` PASS 58/58; UI PASS 13/13; synthetic MCP smoke and staging dry-run PASS. Initial test
   mock/header and type/assertion failures were fixed and final checks rerun. No live logs, credentials,
   Cloudflare changes, deployments or callback enabling. Exact retest procedure is in M2_06_OWNER_SETUP.md.
+
+- H018 (Codex & Antigravity, 2026-10-23): Cloudflare Workers fetch runtime incompatibility resolved per D015.
+  Live diagnostic on staging identified `authorization_code_exchange -> transport_or_invalid_response`.
+  Root cause: `fetch(url, { redirect: "error" })` throws TypeError in Cloudflare Workers runtime (workerd).
+  Replaced unsupported `redirect: "error"` with `redirect: "manual"` across all provider requests in MetaInstagramAdapter.
+  Explicitly rejected HTTP 3xx status codes and opaqueredirect with sanitized diagnostic `redirect_rejected`.
+  Verified redirects never follow or forward credentials. Added `tests/instagram-worker-runtime.test.ts`
+  running MetaInstagramAdapter inside Miniflare/workerd runtime testing exchange, long-lived, refresh, profile,
+  and 301/302/303/307/308 rejections. Updated lifecycle and adapter test expectations to `redirect === 'manual'`.
+  npm run check PASS 60/60, UI PASS 13/13, synthetic smoke PASS. All changes uncommitted; owner deployment pending.

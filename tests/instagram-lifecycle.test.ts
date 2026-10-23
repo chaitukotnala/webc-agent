@@ -78,7 +78,7 @@ test('adapter performs documented long-lived exchange and refresh with strict re
   assert.equal(calls[1]!.url.origin + calls[1]!.url.pathname,'https://graph.instagram.com/refresh_access_token');
   assert.deepEqual(Object.fromEntries(calls[1]!.url.searchParams),{ grant_type: 'ig_refresh_token', access_token: 'synthetic-long' });
   // The refresh request never carries the app secret.
-  assert.ok(calls.every(c => c.init.method === 'GET' && c.init.redirect === 'error'));
+  assert.ok(calls.every(c => c.init.method === 'GET' && c.init.redirect === 'manual'));
   for (const bad of [
     { access_token: 'synthetic-secret', token_type: 'mac', expires_in: 5183944 },
     { access_token: 'synthetic-secret', expires_in: 5183944 },

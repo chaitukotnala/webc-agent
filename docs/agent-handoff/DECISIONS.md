@@ -508,3 +508,27 @@ Consequence: a staging retest must occur only after the owner separately approve
 H016's previous claim that URL-encoded form was the official request format is superseded. Do not use
 `wrangler tail` during a real OAuth flow; only review safe console diagnostics in the approved staging
 log view with request-body, full-URL, and header logging disabled. Provider callbacks remain disabled.
+
+## D015 — Cloudflare Workers fetch redirect: 'manual' runtime compatibility (H018, 2026-10-23)
+Agent: Antigravity & Codex. Status: local fix verified; staging deployment and controlled live retest pending.
+
+Context:
+- In staging after H017, the live diagnostic captured for `POST /api/organizations/:org/instagram/callback` showed:
+  `[Instagram Provider] authorization_code_exchange failed: transport_or_invalid_response`.
+- Investigation identified a Cloudflare Workers runtime (workerd) incompatibility: `MetaInstagramAdapter` passed `redirect: 'error'` to `this.#fetch`.
+- In the Cloudflare Workers runtime, `fetch(url, { redirect: 'error' })` is unsupported and throws a `TypeError`. When caught in `MetaInstagramAdapter.#request`, this caused a `transport_or_invalid_response` failure on the very first provider request (`authorization_code_exchange`).
+
+Decision:
+1. Replace `redirect: 'error'` with `redirect: 'manual'` in `MetaInstagramAdapter.#request`.
+2. Explicitly inspect responses for HTTP 3xx status codes (`(response.status >= 300 && response.status < 400) || response.type === 'opaqueredirect'`).
+3. If a redirect is encountered:
+   - Cancel the response stream body immediately.
+   - Emit sanitized diagnostic `console.error('[Instagram Provider] ' + operation + ' failed: redirect_rejected')`.
+   - Fail closed by throwing `new ProviderRequestFailure()`.
+   - Never follow the redirect, guaranteeing that credentials (client secret, authorization code, bearer tokens) are never forwarded to any redirect location.
+4. Add a regression test running `MetaInstagramAdapter` directly inside the Miniflare / workerd runtime (`tests/instagram-worker-runtime.test.ts`) covering all 4 adapter operations (exchange, longLived, refresh, profile) and verifying 301, 302, 303, 307, 308 redirect rejections without redirect following or credential leakage.
+
+Consequences:
+- `MetaInstagramAdapter` is fully compatible with the Cloudflare Workers / workerd runtime.
+- Redirects are strictly rejected without credential disclosure.
+- All 60 unit tests, 13 UI tests, and synthetic smoke tests pass cleanly.

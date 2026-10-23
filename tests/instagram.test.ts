@@ -92,7 +92,7 @@ test('official adapter requests minimal permission, exact redirect and fixed rea
   assert.deepEqual(await adapter.profile(grant.accessToken),{ userId: '12345', username: 'synthetic.studio' });
   assert.equal(calls[1]!.url,'https://graph.instagram.com/v25.0/me?fields=user_id,username');
   assert.equal(new Headers(calls[1]!.init.headers).get('authorization'),'Bearer synthetic-provider-credential');
-  assert.ok(calls.every(c => c.init.redirect === 'error' && !c.url.includes('credential')));
+  assert.ok(calls.every(c => c.init.redirect === 'manual' && !c.url.includes('credential')));
   assert.throws(() => new MetaInstagramAdapter({ ...config,redirectUri: 'http://untrusted.test/callback' },fetch));
 });
 

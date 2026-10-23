@@ -47,7 +47,12 @@ export class MetaInstagramAdapter implements InstagramReadAdapter {
   }
   async #request(url: string, init: RequestInit, operation: ProviderOperation): Promise<Record<string, unknown>> {
     try {
-      const response = await this.#fetch(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(10_000) });
+      const response = await this.#fetch(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(10_000) });
+      if ((response.status >= 300 && response.status < 400) || response.type === 'opaqueredirect') {
+        await response.body?.cancel().catch(() => undefined);
+        console.error(`[Instagram Provider] ${operation} failed: redirect_rejected`);
+        throw new ProviderRequestFailure();
+      }
       if (!response.ok) {
         let errorCategory = `HTTP ${response.status}`;
         try {
