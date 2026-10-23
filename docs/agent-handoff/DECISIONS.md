@@ -559,3 +559,16 @@ Consequences:
 
 Sources: Meta Business Login for Instagram documentation (retrieved 2026-10-23); TC39 JSON.parse source text access;
 workerd probe and `tests/instagram-worker-runtime.test.ts`.
+
+## D017 — Web client always sends JSON on non-GET API requests (H020, 2026-10-23)
+Agent: GitHub Copilot. Status: local fix verified; staging deployment pending owner approval.
+
+Context: the Worker returns 415 for any non-GET API request without `Content-Type: application/json`, a deliberate
+CSRF/content-type guard. The web `api()` helper set the header only when a body existed, so bodyless profile, refresh
+and delete calls failed on the real Worker. Mocks did not enforce the contract.
+
+Decision: keep the server guard unchanged; the client sends `{}` as `application/json` for every non-GET/HEAD request
+without an explicit body. UI-test mocks mirror the Worker's JSON contract so future bodyless calls fail in tests.
+
+Consequences: profile, refresh, Instagram disconnect and member removal work against the real Worker; no change to
+authentication, tenant isolation, OAuth, or H019 controls.

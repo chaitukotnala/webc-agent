@@ -111,8 +111,11 @@ function Workspace() {
     }
     const headers = new Headers(init.headers);
     headers.set('authorization', `Bearer ${token}`);
-    if (init.body) headers.set('content-type', 'application/json');
-    const response = await fetch(`${apiBase}${path}`, { ...init, headers });
+    const method = (init.method ?? 'GET').toUpperCase();
+    // The Worker rejects any non-GET API request that is not application/json, even when the route reads no body.
+    const body = init.body ?? (method === 'GET' || method === 'HEAD' ? undefined : '{}');
+    if (body !== undefined) headers.set('content-type', 'application/json');
+    const response = await fetch(`${apiBase}${path}`, { ...init, headers, ...(body === undefined ? {} : { body }) });
     if (response.status === 401) {
       setExpired(true);
       throw new Error('Your sign-in session has expired. Sign in again to continue.');

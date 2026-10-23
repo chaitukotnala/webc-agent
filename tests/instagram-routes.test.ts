@@ -260,6 +260,18 @@ test('HTTPS callback controller completes only through authenticated, browser-bo
     // 4. Profile
     assert.equal((await call(appOrigin, api + '/connections/' + connection.id + '/profile', { subject: 'user_member', method: 'POST' })).status, 404);
     assert.equal((await call(appOrigin, api + '/connections/' + connection.id + '/profile', { subject: 'user_other', method: 'POST' })).status, 404);
+    // Post-H019 regression: the browser's original bodyless profile POST is rejected before any provider call;
+    // the fixed request (application/json with `{}`) succeeds.
+    const providerCallsBefore = providerCalls.length;
+    const bodyless = await worker.fetch(new Request(appOrigin + api + '/connections/' + connection.id + '/profile',
+      { method: 'POST', headers: { authorization: 'Bearer ' + token('user_owner') } }), env);
+    assert.equal(bodyless.status, 415);
+    assert.deepEqual(await bodyless.json(), { error: 'JSON required' });
+    assert.equal(providerCalls.length, providerCallsBefore);
+    const browserShaped = await worker.fetch(new Request(appOrigin + api + '/connections/' + connection.id + '/profile',
+      { method: 'POST', headers: { authorization: 'Bearer ' + token('user_owner'), 'content-type': 'application/json' },
+        body: '{}' }), env);
+    assert.equal(browserShaped.status, 200);
     const profileRes = await call(appOrigin, api + '/connections/' + connection.id + '/profile', { subject: 'user_owner', method: 'POST' });
     assert.equal(profileRes.status, 200);
     const profileData = await profileRes.json() as { profile: { userId: string; username: string } };

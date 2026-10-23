@@ -1,5 +1,45 @@
 # Current state
 
+Checkpoint: H020 — 2026-10-23 (Asia/Calcutta)
+Agent: GitHub Copilot
+Active task: H020 frontend JSON-contract fix complete locally (uncommitted); staging deployment pending owner approval.
+Repository: C:\my apps\AIwebC\webc-agent
+Branch: m2-instagram-oauth
+HEAD: 25a29d0 (H019 committed by owner; real Instagram OAuth connection now succeeds on staging per owner).
+
+## H020 findings and fix
+
+- Owner-reported: after a successful real connection, `POST /api/organizations/:org/instagram/connections/:id/profile`
+  returned 415 `{"error":"JSON required"}`; the browser sent Authorization but no Content-Type.
+- Cause: the Worker rejects every non-GET API request whose Content-Type is not `application/json`
+  (`apps/mcp-server/src/index.ts`), but the web `api()` helper only set it when a body was supplied. Four bodyless
+  calls were affected: Instagram profile POST, Instagram refresh POST, Instagram disconnect DELETE, member removal DELETE.
+  None of those handlers read a body. Tests missed it because the UI mock ignored headers and the route-test helper
+  always added JSON.
+- Fix (`apps/web/src/App.tsx` `api()` only): non-GET/HEAD requests without a body send `{}` with
+  `Content-Type: application/json`. No server, auth, tenant, OAuth, secret or D1 change; visual UI unchanged.
+- Regressions: `scripts/ui-test.mjs` mock now enforces the Worker's JSON contract on every non-GET API call (returns
+  415 otherwise) and asserts profile/refresh/disconnect satisfied it (failed before fix with profile never shown);
+  `tests/instagram-routes.test.ts` proves the exact original bodyless profile POST gets 415 with no provider call and
+  the fixed shape returns 200.
+
+## Actual checks (H020)
+
+| Command/check | Result |
+| --- | --- |
+| UI test with contract mock, before fix | FAIL as expected (profile `@thecreative.studio` never displayed) |
+| `node --test tests/instagram-routes.test.ts` | PASS 3/3 |
+| `npm run check` | PASS 61/61; boundaries, typecheck, builds (first run failed typecheck on `body: undefined`; fixed and rerun) |
+| `node scripts/ui-test.mjs` | PASS 14/14 |
+| `node scripts/smoke-synthetic.mjs` | PASS |
+| `npm run staging:prepare` | PASS dry-run only |
+| `git diff --check`; server/packages/migrations/lockfile/instructions unchanged | PASS |
+
+Next: owner review; if approved, deploy to staging and reload the workspace — the profile should load without
+reconnecting. Do not disconnect or re-authorize for this check.
+
+## Previous H019 checkpoint (historical)
+
 Checkpoint: H019 — 2026-10-23 (Asia/Calcutta)
 Agent: GitHub Copilot
 Active task: H019 exchange-validation fix complete locally (uncommitted); staging deployment and one controlled retest BLOCKED pending owner approval.

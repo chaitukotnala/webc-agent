@@ -40,6 +40,8 @@ try {
   let instagramEnabled = false;
   let instagramConnections = [];
   const instagramProfile = { userId: '12345', username: 'thecreative.studio' };
+  const jsonContractViolations = [];
+  const jsonRequests = [];
 
   await page.route('**/*',async route => {
     const url = new URL(route.request().url());
@@ -47,6 +49,19 @@ try {
     if (!url.pathname.startsWith('/api/')) { await route.continue(); return; }
     const path = url.pathname;
     const method = route.request().method();
+    // Mirror the Worker gate: every non-GET API request must be application/json with a JSON object body.
+    if (method !== 'GET' && method !== 'OPTIONS') {
+      const contentType = (route.request().headers()['content-type'] ?? '').split(';')[0].trim();
+      let jsonObject = false;
+      try { const value = JSON.parse(route.request().postData() ?? ''); jsonObject = !!value && typeof value === 'object' && !Array.isArray(value); } catch {}
+      if (contentType !== 'application/json' || !jsonObject) {
+        jsonContractViolations.push(method + ' ' + path.replace(/\/api\/organizations\/[^/]+/, '/api/organizations/:org'));
+        await route.fulfill({ status: 415, contentType: 'application/json', body: JSON.stringify({ error: 'JSON required' }),
+          headers: { 'access-control-allow-origin': 'http://127.0.0.1:5174' } });
+        return;
+      }
+      jsonRequests.push(method + ' ' + path.replace(/\/api\/organizations\/[^/]+/, '/api/organizations/:org'));
+    }
     let result = {};
     let status = 200;
     if (path === '/api/organizations') result = { organizations: [
@@ -227,6 +242,13 @@ try {
   await disconnectDialog.waitFor({state:'hidden'});
   await page.getByRole('button',{name:'Connect Instagram',exact:true}).waitFor();
   check('Instagram refresh and disconnect work end-to-end');
+
+  assert.deepEqual(jsonContractViolations,[]);
+  for (const expected of ['POST /api/organizations/:org/instagram/connections/conn-1/profile',
+    'POST /api/organizations/:org/instagram/connections/conn-1/refresh',
+    'DELETE /api/organizations/:org/instagram/connections/conn-1'])
+    assert.ok(jsonRequests.includes(expected), expected);
+  check('Every non-GET API request satisfies the Worker JSON contract, including Instagram profile/refresh/disconnect');
 
   assert.deepEqual(errors,[]);
   check('No browser dialogs, uncaught errors, external service calls or real credentials');
