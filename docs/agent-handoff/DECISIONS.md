@@ -572,3 +572,44 @@ without an explicit body. UI-test mocks mirror the Worker's JSON contract so fut
 
 Consequences: profile, refresh, Instagram disconnect and member removal work against the real Worker; no change to
 authentication, tenant isolation, OAuth, or H019 controls.
+
+## D018 — Mobile UI responsiveness and non-overlapping connection cards (H020, 2026-10-23)
+Agent: Antigravity. Status: local implementation and responsive regression suite verified; staging deployment pending owner approval.
+
+Context:
+- Mobile testing and user screenshots revealed layout collisions on viewports <= 430px:
+  1. The real Instagram Professional card previously laid out icon (46px), account copy, status badge (~70px),
+     and action buttons (~170px) in a single unwrap flex row, totaling >320px for non-text components alone.
+  2. The Connected status badge collided with the account copy and action buttons.
+  3. Action buttons (Refresh, Disconnect) were constricted with cramped touch targets.
+  4. Ultra-narrow screens (320px) suffered padding and text clipping.
+
+Decision:
+1. Card DOM architecture (`apps/web/src/App.tsx`):
+   - Wrap identity icon, account copy, and status pill into `<div className="connection-header">`.
+   - Wrap action buttons into dedicated `<div className="connection-actions">`.
+   - Update mock connections with `<div className="connection-header">` for DOM consistency.
+2. Responsive CSS design (`apps/web/src/styles.css`):
+   - `.connection-card`: flex-column layout with 14px gap.
+   - `.connection-header`: `display: flex; align-items: flex-start; gap: 12px;` on mobile so mark and pill
+     stay aligned at the top while copy wraps in between.
+   - Robust wrapping: `overflow-wrap: anywhere; word-break: break-word` on copy `h3` and `p`.
+   - `.connection-actions`: full-width action row (`border-top: 1px solid var(--line)`) with side-by-side
+     equal-width buttons (`flex: 1 1 0`), `min-height: 42px` accessible touch targets, and centered labels.
+   - Add `@media (max-width: 360px)` breakpoint covering 320px viewports with compact paddings (10px content,
+     12px card), 36px mark, and adjusted fonts.
+   - Refine mobile spacing across sidebar organization controls, workspace overview hero (`.studio-intro`),
+     drafts, roadmap, and dialogs.
+3. Automated regression suite (`scripts/ui-test.mjs`):
+   - Verify viewports 320px, 375px, 390px, and 430px in both light and dark themes while the Instagram card
+     is actively connected (`@thecreative.studio`).
+   - Assert zero horizontal overflow (`scrollWidth <= innerWidth` on both document and card).
+   - Assert bounding box non-overlap: copy vs status pill, header vs actions, refresh vs disconnect.
+   - Assert accessible touch target heights (`>= 40px`).
+   - Capture responsive screenshots for each viewport in dark and light modes.
+
+Consequences:
+- Connection cards and studio controls display without overlap or horizontal overflow from 320px upwards.
+- Dark and light themes, branding colors, contrast, and desktop layout remain preserved.
+- Zero changes to backend APIs, authentication, OAuth, tokens, D1, or Cloudflare infrastructure.
+- Ready for combined staging deployment alongside the 4230d0b JSON API mutation fix.

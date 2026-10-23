@@ -234,6 +234,78 @@ try {
   await page.getByRole('heading',{name:'Connected Instagram Account',exact:true}).waitFor();
   await page.getByText('@thecreative.studio', {exact:false}).waitFor();
   check('OAuth callback completion displays genuine connected Instagram profile');
+
+  // Responsive layout regression suite across mobile viewports (320px, 375px, 390px, 430px) in both light and dark modes
+  const cardLocator = page.locator('.connection-card.provider-instagram').filter({ hasText: '@thecreative.studio' });
+  const copyLocator = cardLocator.locator('.connection-copy');
+  const pillLocator = cardLocator.locator('.status-pill');
+  const actionsLocator = cardLocator.locator('.connection-actions');
+  const refreshBtn = cardLocator.getByRole('button', { name: 'Refresh', exact: true });
+  const disconnectBtn = cardLocator.getByRole('button', { name: 'Disconnect', exact: true });
+
+  for (const theme of ['light', 'dark']) {
+    if (await page.evaluate(() => document.documentElement.dataset.theme) !== theme) {
+      await page.getByRole('switch', { name: 'Dark mode' }).click();
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), theme);
+    }
+    for (const width of [320, 375, 390, 430]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.waitForTimeout(100);
+
+      // 1. Zero horizontal page overflow
+      const noPageOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+      assert.equal(noPageOverflow, true, `Horizontal overflow detected at ${width}px (${theme} mode)`);
+
+      // 2. Card itself does not horizontally overflow
+      const noCardOverflow = await cardLocator.evaluate(el => el.scrollWidth <= el.clientWidth);
+      assert.equal(noCardOverflow, true, `Instagram card scrollWidth > clientWidth at ${width}px (${theme} mode)`);
+
+      // 3. Bounding box non-overlap checks:
+      const copyBox = await copyLocator.boundingBox();
+      const pillBox = await pillLocator.boundingBox();
+      const actionsBox = await actionsLocator.boundingBox();
+      const refreshBox = await refreshBtn.boundingBox();
+      const disconnectBox = await disconnectBtn.boundingBox();
+
+      assert.ok(copyBox && pillBox && actionsBox && refreshBox && disconnectBox, `Elements must have valid bounding boxes at ${width}px`);
+
+      // Copy and pill must not overlap horizontally or vertically
+      const copyPillOverlap = !(
+        copyBox.x + copyBox.width <= pillBox.x + 1 ||
+        pillBox.x + pillBox.width <= copyBox.x + 1 ||
+        copyBox.y + copyBox.height <= pillBox.y + 1 ||
+        pillBox.y + pillBox.height <= copyBox.y + 1
+      );
+      assert.equal(copyPillOverlap, false, `Status pill overlaps connection copy at ${width}px (${theme} mode)`);
+
+      // Action row sits strictly below the header
+      const headerBox = await cardLocator.locator('.connection-header').boundingBox();
+      assert.ok(headerBox, 'Header box exists');
+      assert.ok(actionsBox.y >= headerBox.y + headerBox.height - 2, `Actions must sit below header at ${width}px (${theme} mode)`);
+
+      // Refresh and Disconnect buttons must not overlap
+      const btnOverlap = !(
+        refreshBox.x + refreshBox.width <= disconnectBox.x + 1 ||
+        disconnectBox.x + disconnectBox.width <= refreshBox.x + 1 ||
+        refreshBox.y + refreshBox.height <= disconnectBox.y + 1 ||
+        disconnectBox.y + disconnectBox.height <= refreshBox.y + 1
+      );
+      assert.equal(btnOverlap, false, `Refresh and Disconnect buttons overlap at ${width}px (${theme} mode)`);
+
+      // Action buttons meet touch target minimum (>= 40px height)
+      assert.ok(refreshBox.height >= 40, `Refresh button height (${refreshBox.height}px) < 40px at ${width}px`);
+      assert.ok(disconnectBox.height >= 40, `Disconnect button height (${disconnectBox.height}px) < 40px at ${width}px`);
+
+      // Save screenshot for review
+      await page.screenshot({ path: `work/ui-test/instagram-${width}-${theme}.png` });
+    }
+  }
+  // Restore light mode and desktop viewport
+  if (await page.evaluate(() => document.documentElement.dataset.theme) !== 'light') {
+    await page.getByRole('switch', { name: 'Dark mode' }).click();
+  }
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  check('Responsive Instagram card at 320/375/390/430px in light and dark modes with non-overlapping elements and accessible touch targets');
   await page.getByRole('button',{name:'Refresh',exact:true}).click();
   await page.getByRole('button',{name:'Disconnect',exact:true}).click();
   const disconnectDialog = page.getByRole('dialog');

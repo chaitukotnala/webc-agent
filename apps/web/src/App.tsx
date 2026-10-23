@@ -550,14 +550,16 @@ function Workspace() {
                         const dateLabel = new Date(conn.expiresAt).toLocaleDateString();
                         return (
                           <article className="connection-card provider-instagram" key={conn.id}>
-                            <span className="connection-mark instagram-mark"><ProviderIcon provider="instagram" /></span>
-                            <div className="connection-copy">
-                              <h3>{prof?.username ? `@${prof.username}` : 'Instagram Professional'}</h3>
-                              <p>{conn.expired ? 'Token expired' : `Token active · Expires ${dateLabel}`}</p>
+                            <div className="connection-header">
+                              <span className="connection-mark instagram-mark"><ProviderIcon provider="instagram" /></span>
+                              <div className="connection-copy">
+                                <h3>{prof?.username ? `@${prof.username}` : 'Instagram Professional'}</h3>
+                                <p>{conn.expired ? 'Token expired' : `Token active · Expires ${dateLabel}`}</p>
+                              </div>
+                              <span className="status-pill">{conn.expired ? 'Expired' : conn.refreshing ? 'Refreshing' : conn.refreshDue ? 'Refresh due' : 'Connected'}</span>
                             </div>
-                            <span className="status-pill">{conn.expired ? 'Expired' : conn.refreshing ? 'Refreshing' : conn.refreshDue ? 'Refresh due' : 'Connected'}</span>
                             {canManageDrafts && (
-                              <div className="draft-actions">
+                              <div className="connection-actions">
                                 <button className="outline-button" disabled={working || conn.refreshing || conn.expired}
                                   onClick={() => void refreshInstagram(conn.id)}>Refresh</button>
                                 <button className="quiet-button" disabled={working}
@@ -577,9 +579,11 @@ function Workspace() {
                 {connections.length ? <div className="connection-grid">
                   {connections.map(connection => (
                     <article className={`connection-card provider-${connection.provider}`} key={connection.id}>
-                      <span className="connection-mark"><ProviderIcon provider={connection.provider} /></span>
-                      <div className="connection-copy"><h3>{providerNames[connection.provider]}</h3><p>Sample connection · not linked</p></div>
-                      <span className="status-pill">Mock</span>
+                      <div className="connection-header">
+                        <span className="connection-mark"><ProviderIcon provider={connection.provider} /></span>
+                        <div className="connection-copy"><h3>{providerNames[connection.provider]}</h3><p>Sample connection · not linked</p></div>
+                        <span className="status-pill">Mock</span>
+                      </div>
                     </article>
                   ))}
                 </div> : <div className="empty-panel">No mock connections are available.</div>}

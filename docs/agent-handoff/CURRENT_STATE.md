@@ -1,42 +1,50 @@
 # Current state
 
 Checkpoint: H020 — 2026-10-23 (Asia/Calcutta)
-Agent: GitHub Copilot
-Active task: H020 frontend JSON-contract fix complete locally (uncommitted); staging deployment pending owner approval.
+Agent: Antigravity & GitHub Copilot
+Active task: H020 mobile UI responsiveness and JSON API mutations complete locally (uncommitted); ready for combined staging deployment.
 Repository: C:\my apps\AIwebC\webc-agent
 Branch: m2-instagram-oauth
-HEAD: 25a29d0 (H019 committed by owner; real Instagram OAuth connection now succeeds on staging per owner).
+HEAD: 4230d0b (fix: send JSON for authenticated API mutations committed & pushed; mobile responsiveness verified locally).
 
-## H020 findings and fix
+## H020 findings and implementation
 
-- Owner-reported: after a successful real connection, `POST /api/organizations/:org/instagram/connections/:id/profile`
-  returned 415 `{"error":"JSON required"}`; the browser sent Authorization but no Content-Type.
-- Cause: the Worker rejects every non-GET API request whose Content-Type is not `application/json`
-  (`apps/mcp-server/src/index.ts`), but the web `api()` helper only set it when a body was supplied. Four bodyless
-  calls were affected: Instagram profile POST, Instagram refresh POST, Instagram disconnect DELETE, member removal DELETE.
-  None of those handlers read a body. Tests missed it because the UI mock ignored headers and the route-test helper
-  always added JSON.
-- Fix (`apps/web/src/App.tsx` `api()` only): non-GET/HEAD requests without a body send `{}` with
-  `Content-Type: application/json`. No server, auth, tenant, OAuth, secret or D1 change; visual UI unchanged.
-- Regressions: `scripts/ui-test.mjs` mock now enforces the Worker's JSON contract on every non-GET API call (returns
-  415 otherwise) and asserts profile/refresh/disconnect satisfied it (failed before fix with profile never shown);
-  `tests/instagram-routes.test.ts` proves the exact original bodyless profile POST gets 415 with no provider call and
-  the fixed shape returns 200.
+1. **Frontend JSON-contract fix (committed in 4230d0b):**
+   - The Worker requires `Content-Type: application/json` on all non-GET API requests.
+   - Bodyless calls (Instagram profile POST, refresh POST, disconnect DELETE, member removal DELETE) previously omitted headers, returning HTTP 415.
+   - Fix in `apps/web/src/App.tsx`: `api()` helper sends `{}` with `application/json` for non-GET/HEAD calls when body is absent.
+
+2. **Mobile UI Responsiveness (uncommitted):**
+   - Resolved overlapping layout on narrow screens (320px, 375px, 390px, 430px):
+     - Restructured `.connection-card.provider-instagram` into `.connection-header` (mark, copy, status pill) and `.connection-actions` (Refresh, Disconnect action row).
+     - Connected status pill aligns to `flex-start` without colliding with account info or action buttons.
+     - Long usernames and token expiry dates wrap naturally (`overflow-wrap: anywhere; word-break: break-word`).
+     - Refresh and Disconnect placed in a full-width responsive action row with accessible touch targets (42px height on mobile).
+     - Refined spacing across organization controls, workspace overview hero (`.studio-intro`), connection cards, drafts, and dialogs.
+     - Added media query rules for `<= 760px` and `<= 360px` (ultra-narrow 320px). Zero horizontal overflow (`scrollWidth <= innerWidth`) across all viewports.
+     - Preserved brand identity, dark/light themes, and desktop layout.
+   - Playwright responsive regression checks added to `scripts/ui-test.mjs` testing 320px, 375px, 390px, and 430px in both light and dark modes, asserting non-overlapping bounding boxes and accessible touch targets.
 
 ## Actual checks (H020)
 
 | Command/check | Result |
 | --- | --- |
-| UI test with contract mock, before fix | FAIL as expected (profile `@thecreative.studio` never displayed) |
-| `node --test tests/instagram-routes.test.ts` | PASS 3/3 |
-| `npm run check` | PASS 61/61; boundaries, typecheck, builds (first run failed typecheck on `body: undefined`; fixed and rerun) |
-| `node scripts/ui-test.mjs` | PASS 14/14 |
-| `node scripts/smoke-synthetic.mjs` | PASS |
-| `npm run staging:prepare` | PASS dry-run only |
-| `git diff --check`; server/packages/migrations/lockfile/instructions unchanged | PASS |
+| `npm run check` | PASS 61/61; boundaries, typecheck, dry-run build (818.13 KiB / 168.40 KiB gzip), Vite build |
+| `node scripts/ui-test.mjs` | PASS 15/15; all functional and responsive regression checks pass (320/375/390/430px in dark & light) |
+| `node scripts/smoke-synthetic.mjs` | PASS modern and legacy Workers MCP discovery, tenant filtering, preview |
+| `npm run staging:prepare` | PASS dry-run only; staging assets and Worker build verified |
+| `git diff --check` | PASS no whitespace errors; server/packages/migrations/instructions unchanged |
+| Instruction parity | PASS `check-boundaries.mjs` verified byte-identical instructions |
 
-Next: owner review; if approved, deploy to staging and reload the workspace — the profile should load without
-reconnecting. Do not disconnect or re-authorize for this check.
+## Modified files (local uncommitted)
+
+- `apps/web/src/App.tsx`
+- `apps/web/src/styles.css`
+- `scripts/ui-test.mjs`
+- `docs/agent-handoff/CURRENT_STATE.md`, `TASK_TRACKER.md`, `DECISIONS.md`
+- Owner's `.gitignore` addition (`/infra/cloudflare/.staging.env`) preserved untouched.
+
+Next: owner review; if approved, deploy both the JSON API fix and the mobile UI responsiveness to staging. Reload the staging workspace on mobile or desktop — profile loads without 415 and renders responsively. Do not disconnect or re-authorize the real account.
 
 ## Previous H019 checkpoint (historical)
 

@@ -199,20 +199,67 @@ h3 { margin-bottom: 7px; font-size: 15px; }
   transition: border-color .2s ease, box-shadow .2s ease, transform .2s ease, background-color .25s ease;
 }
 .connection-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
-.connection-card { position: relative; display: flex; align-items: center; gap: 16px; min-width: 0; padding: 20px 22px; overflow: hidden; }
+.connection-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  padding: 20px 22px;
+  overflow: hidden;
+}
 .connection-card::before {
   content: ""; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--brand, var(--accent)); opacity: .9;
 }
 .connection-card:hover { border-color: var(--line-strong); box-shadow: var(--card-shadow); transform: translateY(-2px); }
-.connection-copy { flex: 1; min-width: 0; }
-.connection-card h3 { margin-bottom: 3px; }
-.connection-card p { margin: 0; color: var(--muted); font-size: 12px; }
+.connection-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  width: 100%;
+}
+.connection-copy {
+  flex: 1 1 0%;
+  min-width: 0;
+}
+.connection-card h3 {
+  margin-bottom: 3px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.connection-card p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
 .connection-mark {
   display: grid; place-items: center; flex: 0 0 46px; width: 46px; height: 46px; border-radius: 13px;
   color: #ffffff; background: var(--brand, var(--accent));
 }
 .connection-mark svg { width: 24px; height: 24px; fill: currentColor; }
 .connection-mark svg[fill="none"] { fill: none; }
+.connection-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.connection-actions button {
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
 .provider-linkedin { --brand: #0a66c2; }
 .provider-instagram, .instagram-mark { --brand: linear-gradient(135deg, #f9b23c 0%, #e1306c 50%, #833ab4 100%); }
 .status-pill {
@@ -299,23 +346,71 @@ footer { margin-top: 58px; border-top: 1px solid var(--line); padding-top: 18px;
   .quiet-button { padding: 0 12px; }
   .layout { display: block; min-height: calc(100vh - 66px); background: none; }
   .sidebar { position: static; height: auto; overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); padding: 20px 18px; }
-  .sidebar select, .sidebar > .outline-button { max-width: 440px; }
-  .navigation { display: flex; flex-wrap: wrap; margin-top: 16px; }
+  .sidebar select, .sidebar > .outline-button { max-width: 440px; min-height: 44px; }
+  .navigation { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
+  .nav-item { flex: 1 1 calc(50% - 6px); min-height: 42px; text-align: center; }
   .sidebar-note { margin: 15px 0 0; }
   .content { padding: 28px 18px; }
   .page-heading { flex-wrap: wrap; align-items: flex-start; gap: 14px; }
   .badge { margin-top: 4px; white-space: nowrap; }
   .section-heading { flex-wrap: wrap; gap: 14px; }
   .connection-grid { grid-template-columns: 1fr; }
-  .studio-intro { flex-direction: column; align-items: stretch; }
-  .studio-stat { border-left: 0; border-top: 1px solid var(--hero-line); padding: 20px 0 0; }
+  .connection-card { padding: 18px 16px; gap: 14px; border-radius: 12px; }
+  .connection-header { align-items: flex-start; gap: 12px; }
+  .connection-mark { flex: 0 0 42px; width: 42px; height: 42px; border-radius: 11px; }
+  .connection-mark svg { width: 22px; height: 22px; }
+  .connection-copy { flex: 1 1 0%; min-width: 0; }
+  .connection-copy h3 { font-size: 14px; margin-bottom: 3px; overflow-wrap: anywhere; word-break: break-word; }
+  .connection-copy p { font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere; word-break: break-word; }
+  .status-pill { align-self: flex-start; margin-top: 1px; padding: 4px 8px; font-size: 9.5px; }
+  .connection-actions { display: flex; gap: 8px; width: 100%; padding-top: 12px; }
+  .connection-actions button {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 42px;
+    padding: 0 10px;
+    font-size: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    white-space: nowrap;
+  }
+  .studio-intro { flex-direction: column; align-items: stretch; margin-top: 20px; padding: 22px 18px; border-radius: 16px; gap: 18px; }
+  .studio-intro h2 { font-size: 22px; }
+  .studio-intro p:last-child { margin: 10px 0 0; font-size: 12px; }
+  .studio-stat { border-left: 0; border-top: 1px solid var(--hero-line); padding: 16px 0 0; min-width: 0; }
   .studio-stat strong { font-size: 36px; }
-  .draft-actions { flex-wrap: wrap; }
+  .draft-card { padding: 18px 16px; gap: 16px; }
+  .draft-actions { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
+  .draft-actions button { min-height: 40px; padding: 0 12px; font-size: 12px; }
+  .provider-roadmap { padding: 18px 16px; }
   .editor-dialog { padding: 24px; }
   .dialog-heading h2 { font-size: 22px; }
   .member-row { align-items: flex-start; flex-wrap: wrap; }
   .member-actions { flex-wrap: wrap; }
   .floating-toggle { top: 10px; right: 10px; }
+}
+@media (max-width: 360px) {
+  .topbar { padding: 0 10px; }
+  .brand-name { font-size: 17px; }
+  .sidebar { padding: 16px 12px; }
+  .content { padding: 20px 10px; }
+  .connection-card { padding: 14px 12px; gap: 10px; }
+  .connection-header { gap: 10px; }
+  .connection-mark { flex: 0 0 36px; width: 36px; height: 36px; border-radius: 9px; }
+  .connection-mark svg { width: 18px; height: 18px; }
+  .connection-copy h3 { font-size: 13px; }
+  .connection-copy p { font-size: 10.5px; }
+  .status-pill { padding: 3px 6px; font-size: 8.5px; letter-spacing: .05em; }
+  .connection-actions { gap: 6px; padding-top: 10px; }
+  .connection-actions button { min-height: 40px; padding: 0 6px; font-size: 11px; }
+  .studio-intro { padding: 16px 12px; gap: 14px; }
+  .studio-intro h2 { font-size: 19px; }
+  .studio-stat strong { font-size: 28px; }
+  .draft-card { padding: 14px 12px; }
+  .provider-roadmap { padding: 14px 12px; }
+  .editor-dialog { width: calc(100% - 20px); padding: 16px 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before { transition: none !important; scroll-behavior: auto !important; }
