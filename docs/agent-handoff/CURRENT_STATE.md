@@ -1,5 +1,68 @@
 # Current state
 
+Checkpoint: H019 — 2026-10-23 (Asia/Calcutta)
+Agent: GitHub Copilot
+Active task: H019 exchange-validation fix complete locally (uncommitted); staging deployment and one controlled retest BLOCKED pending owner approval.
+Repository: C:\my apps\AIwebC\webc-agent
+Branch: m2-instagram-oauth
+HEAD: 717122e (H018 committed and deployed to staging by owner).
+
+## H019 evidence and findings
+
+- Live diagnostic from the active H018 Worker (owner-supplied, fixed categories only):
+  `[Instagram OAuth] completion failed: authorization_code_exchange` and
+  `[Instagram Provider] authorization_code_exchange failed: invalid_response`. H018 redirect fix not revisited.
+- Exact emitters of that line in H018 `exchange()`: only (a) `access_token` absent/non-string/empty/>8192 chars, or
+  (b) `user_id` not a positive safe-integer number or `^\d{1,32}$` string. `#request()` parse/size/body failures logged
+  `transport_or_invalid_response`; permission failures logged `permission_mismatch`; an empty/non-object `data[0]`
+  threw without a provider log line. So the failure was the token-field or user-ID check after a 2xx JSON object.
+- Reproduced in workerd (Miniflare): a flat response with a numeric 17-digit `user_id` (Instagram IDs are ~1.78e16,
+  above 2^53) is rounded by `JSON.parse`, fails `Number.isSafeInteger`, and emits exactly the live line. Meta's current
+  docs show a string ID in a `data` envelope; numeric `user_id` on the real endpoint is widely reported but was not
+  observed directly here. Probable cause; the token-field branch is not excluded by the H018 log alone.
+- Verified workerd and Node 24 expose `JSON.parse` reviver `context.source` (exact source digits).
+
+## Implemented H019 fix (D016)
+
+- `#request()` parses with a reviver that replaces a numeric `user_id`/`id` with its exact source text only when that
+  text is `^\d{1,32}$`. Exponent/fraction/negative literals stay numbers and fail closed. No accepted-permission change.
+- Fixed non-sensitive categories replace generic ones: `response_body_missing`, `response_too_large`,
+  `response_not_json`, `response_not_object`, `grant_envelope_invalid`, `access_token_missing`,
+  `access_token_too_long`, `user_id_missing`, `user_id_unsafe_number`, `user_id_invalid_format`;
+  profile: `profile_envelope_invalid`, `username_invalid`, plus the user-ID categories. `transport_or_invalid_response`
+  now means transport errors only. Lifecycle (`long_lived_token_exchange`/`token_refresh`) messages unchanged.
+- Tests: workerd H019 suite with 16 raw-wire fixtures (4 valid shapes incl. numeric 17-digit ID, 12 rejection
+  categories, no token/secret/body leakage); Node tests updated so exact wire digits are preserved and exponent IDs fail.
+
+## Actual checks (H019)
+
+| Command/check | Result |
+| --- | --- |
+| H019 workerd test before fix | FAIL as expected: `authorization_code_exchange failed: invalid_response` (reproduction) |
+| Targeted Instagram/staging suites | PASS 41/41 |
+| `npm run check` | PASS 61/61; boundaries, typecheck, Worker dry-run (818.13 KiB), Vite build |
+| `node scripts/ui-test.mjs` | PASS 13/13 |
+| `node scripts/smoke-synthetic.mjs` | PASS modern + legacy MCP |
+| `npm run staging:prepare` | PASS dry-run only, no upload |
+| `git diff --check`; UI/lockfile/instructions/migrations unchanged | PASS |
+
+## Changed files (H019)
+
+- `packages/integrations/src/instagram.ts`
+- `tests/instagram-worker-runtime.test.ts`, `tests/instagram.test.ts`, `tests/instagram-provider-callbacks.test.ts`
+- `docs/agent-handoff/CURRENT_STATE.md`, `TASK_TRACKER.md`, `DECISIONS.md`
+- Owner `.gitignore` change preserved untouched.
+
+## Known follow-up and next step
+
+- `packages/security/src/meta-signed-request.ts` still rejects (fails closed) an unsafe numeric `user_id` in a signed
+  request. Callbacks are disabled; if Meta sends numeric IDs there, deletion matching would be refused, not mismatched.
+  Address with the same source-text rule before enabling callbacks (M2-04R live activation).
+- Next: owner review; if approved, deploy to the isolated staging Worker only and run one fresh authorization. A
+  failure now reports one fixed category; share only that category.
+
+## Previous H018 checkpoint (historical)
+
 Checkpoint: H018 — 2026-10-23 (Asia/Calcutta)
 Agent: Codex & Antigravity
 Active task: H018 runtime incompatibility fix complete (uncommitted); staging deployment and single controlled retest BLOCKED pending owner review & deployment.

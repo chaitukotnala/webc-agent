@@ -97,7 +97,9 @@ test('token exchange must return a valid app-scoped user ID or nothing is stored
     .exchange('synthetic-code');
   assert.equal((await exchange({ user_id: '12345' })).userId, '12345');
   assert.equal((await exchange({ user_id: 12345 })).userId, '12345');
-  for (const user_id of [undefined, '', 'abc', '1'.repeat(33), 1.5, -1, 2 ** 60, null, ['1']])
+  // H019: integer JSON digits are preserved exactly instead of being rounded to a double.
+  assert.equal((await exchange({ user_id: 2 ** 60 })).userId, JSON.stringify(2 ** 60));
+  for (const user_id of [undefined, '', 'abc', '1'.repeat(33), 1.5, -1, null, ['1']])
     await assert.rejects(exchange({ user_id }), /Invalid authorization response/, JSON.stringify(user_id));
 });
 

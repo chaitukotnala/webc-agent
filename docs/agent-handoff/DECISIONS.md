@@ -532,3 +532,30 @@ Consequences:
 - `MetaInstagramAdapter` is fully compatible with the Cloudflare Workers / workerd runtime.
 - Redirects are strictly rejected without credential disclosure.
 - All 60 unit tests, 13 UI tests, and synthetic smoke tests pass cleanly.
+
+## D016 — Preserve exact numeric Instagram user IDs and split exchange diagnostics (H019, 2026-10-23)
+Agent: GitHub Copilot. Status: local fix verified; staging deployment and controlled live retest pending owner approval.
+
+Context:
+- After H018 deployment, staging logged `[Instagram Provider] authorization_code_exchange failed: invalid_response`.
+- In H018 code that line came only from the `access_token` check or the `user_id` check in `exchange()`.
+- Instagram-scoped IDs are ~17 digits (above 2^53). If Meta returns `user_id` as a JSON number (widely reported for
+  this endpoint; Meta's docs show a string), `JSON.parse` rounds it and the safe-integer guard rejects it. This was
+  reproduced exactly in workerd. The live response shape was not observed, so the token-field branch is not excluded.
+
+Decision:
+1. Parse provider JSON with a reviver using `context.source` (JSON.parse source text access, available in workerd and
+   Node 24): a numeric `user_id`/`id` becomes its exact source text only if it matches `^\d{1,32}$`; any other
+   literal stays a number and fails closed. Rounded values are never accepted.
+2. Replace generic categories with fixed, non-sensitive reasons per branch (see CURRENT_STATE H019). Logs contain only
+   operation and category; never body text, tokens, codes, IDs or URLs.
+3. Do not change requested/accepted permissions or other validation. Supersedes the D014/H017 rule that rejected all
+   unsafe numeric IDs: exact wire digits are now accepted; rounded or non-integer values are still rejected.
+
+Consequences:
+- A valid flat numeric-ID Meta response is accepted with the exact ID, keeping callback hashing correct.
+- The next staging failure, if any, identifies one precise branch.
+- Follow-up: apply the same rule to `verifyMetaSignedRequest` before enabling Meta callbacks (currently fails closed).
+
+Sources: Meta Business Login for Instagram documentation (retrieved 2026-10-23); TC39 JSON.parse source text access;
+workerd probe and `tests/instagram-worker-runtime.test.ts`.

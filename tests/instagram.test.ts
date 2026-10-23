@@ -168,9 +168,13 @@ test('H017 regression: Meta code exchange uses documented multipart form and par
   const noPermissionsAdapter = new MetaInstagramAdapter(config, async () =>
     Response.json({ data: [{ access_token: 'synthetic-token', user_id: '17841405793187218' }] }));
   assert.equal((await noPermissionsAdapter.exchange('synthetic-code')).scope, 'instagram_business_basic');
-  const unsafeNumericIdAdapter = new MetaInstagramAdapter(config, async () =>
-    Response.json({ data: [{ user_id: 17841405793187218, username: 'real.test.account' }] }));
-  await assert.rejects(unsafeNumericIdAdapter.profile('synthetic-token'), /^Error: Invalid Instagram profile$/);
+  // H019: a numeric ID above 2^53 keeps its exact wire digits; a non-integer literal still fails closed.
+  const numericIdAdapter = new MetaInstagramAdapter(config, async () =>
+    new Response('{"data":[{"user_id":17841405793187219,"username":"real.test.account"}]}'));
+  assert.equal((await numericIdAdapter.profile('synthetic-token')).userId, '17841405793187219');
+  const exponentIdAdapter = new MetaInstagramAdapter(config, async () =>
+    new Response('{"user_id":1.7841405793187219e16,"username":"real.test.account"}'));
+  await assert.rejects(exponentIdAdapter.profile('synthetic-token'), /^Error: Invalid Instagram profile$/);
 
   // If a permission list is returned, an unexpected scope still fails closed.
   const wrongPermAdapter = new MetaInstagramAdapter(config, async () =>
