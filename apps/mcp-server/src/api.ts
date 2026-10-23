@@ -1,8 +1,9 @@
 import { AccessDenied } from '@aiwebc/security';
-import { Store, type DraftInput, type Role } from '@aiwebc/data';
+import { Store, type DraftInput, type Role, type MediaStorageAdapter } from '@aiwebc/data';
 import { HttpError, type Identity } from '@aiwebc/identity';
 import { listMockConnections, previewPost } from '@aiwebc/integrations';
 import { handleM3 } from './m3-routes.ts';
+import { handleMedia } from './media-routes.ts';
 import type { D1Database } from '@cloudflare/workers-types';
 import type { InstagramSetup } from './instagram-config.ts';
 import {
@@ -13,7 +14,11 @@ import {
 } from './instagram-routes.ts';
 
 export interface ApiEnv { DB?: D1Database; APP_ENV?: string }
-export interface ApiOptions { instagram?: InstagramSetup; now?: () => number }
+export interface ApiOptions {
+  instagram?: InstagramSetup;
+  mediaStorage?: MediaStorageAdapter;
+  now?: () => number;
+}
 
 function json(body: unknown, status = 200): Response {
   return Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
@@ -100,6 +105,10 @@ export async function handleApiRequest(
       if (!['local','test'].includes(env.APP_ENV ?? '') || !['127.0.0.1','localhost'].includes(url.hostname))
         return json({ error: 'M3 simulation is local only' }, 403);
       return await handleM3(request,db,identity,organizationId,path[4]!,options.now ?? Date.now);
+    }
+
+    if (path.length >= 4 && path[3] === 'media') {
+      return await handleMedia(request, url, db, identity, organizationId, path.slice(4), options);
     }
 
     if (path.length === 4 && path[3] === 'drafts' && method === 'GET')

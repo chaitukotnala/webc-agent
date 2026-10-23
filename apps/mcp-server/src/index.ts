@@ -23,6 +23,7 @@ const allowedOrigins = new Set([
   'http://localhost:5173'
 ]);
 const maxBodyBytes = 16_384;
+const maxMediaBytes = 8 * 1024 * 1024;
 
 function json(body: unknown, status: number, headers?: HeadersInit): Response {
   const responseHeaders = new Headers(headers);
@@ -30,7 +31,7 @@ function json(body: unknown, status: number, headers?: HeadersInit): Response {
   return Response.json(body, { status, headers: responseHeaders });
 }
 
-async function boundedBody(request: Request): Promise<Uint8Array> {
+async function boundedBody(request: Request, limit = maxBodyBytes): Promise<Uint8Array> {
   const reader = request.body?.getReader();
   if (!reader) return new Uint8Array();
   const chunks: Uint8Array[] = [];
@@ -40,7 +41,7 @@ async function boundedBody(request: Request): Promise<Uint8Array> {
       const { value, done } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > maxBodyBytes) {
+      if (size > limit) {
         await reader.cancel();
         throw new HttpError(413, 'Request body rejected');
       }
@@ -88,13 +89,13 @@ async function resolveIdentity(request: Request, env: Env, url: URL,
   return authorizeStaging(await authenticate(request, env, extraParties, env.APP_ENV !== 'staging'), stagingConfig(env));
 }
 
-function createSafeRequest(request: Request, body: Uint8Array): Request {
+function createSafeRequest(request: Request, body: Uint8Array, isBinary = false): Request {
   const headers = new Headers(request.headers);
   headers.delete('content-length');
   headers.delete('transfer-encoding');
   const init: RequestInit = { method: request.method, headers };
   if (request.method !== 'GET' && request.method !== 'HEAD')
-    init.body = new TextDecoder().decode(body);
+    init.body = (isBinary ? body : new TextDecoder().decode(body)) as BodyInit;
   return new Request(request.url, init);
 }
 
@@ -162,19 +163,28 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
     if (apiRoute && !['GET', 'POST', 'PATCH', 'DELETE'].includes(request.method))
       return routeError({ error: 'Method not allowed' }, 405);
     if (!apiRoute && request.method !== 'POST') return routeError({ error: 'POST required' }, 405);
-    if (request.method !== 'GET' &&
-        request.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json')
-      return routeError({ error: 'JSON required' }, 415);
+    const isBinaryMediaUpload = apiRoute && request.method === 'POST' &&
+      /\/api\/organizations\/[^/]+\/media\/upload(?:\/|$)/.test(url.pathname);
+
+    if (isBinaryMediaUpload) {
+      if (request.headers.get('content-type')?.split(';')[0]?.trim() !== 'image/jpeg') {
+        return routeError({ error: 'JPEG image required' }, 415);
+      }
+    } else {
+      if (request.method !== 'GET' &&
+          request.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json')
+        return routeError({ error: 'JSON required' }, 415);
+    }
 
     let body: Uint8Array;
     try {
-      body = await boundedBody(request);
+      body = await boundedBody(request, isBinaryMediaUpload ? maxMediaBytes : maxBodyBytes);
     } catch (error) {
       const status = error instanceof HttpError ? error.status : 413;
       return routeError({ error: 'Request body rejected' }, status);
     }
 
-    const safeRequest = createSafeRequest(request, body);
+    const safeRequest = createSafeRequest(request, body, isBinaryMediaUpload);
     let handler: ReturnType<typeof createHandler> | ReturnType<typeof createAuthenticatedHandler> | undefined;
     try {
       if (apiRoute) {

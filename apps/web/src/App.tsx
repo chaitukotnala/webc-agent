@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { EditorDialog, type EditorSpec } from './EditorDialog.tsx';
 import { ThemeToggle } from './theme.tsx';
 import { M3Simulation } from './M3Simulation.tsx';
+import { MediaLibrary } from './MediaLibrary.tsx';
 
 interface Organization { id: string; name: string; role: 'owner' | 'admin' | 'member' }
 interface Draft {
@@ -87,7 +88,7 @@ function Workspace() {
   const [instagramProfiles, setInstagramProfiles] = useState<Record<string, InstagramProfileRecord>>({});
   const [members, setMembers] = useState<Member[]>([]);
   const [events, setEvents] = useState<AuditEvent[]>([]);
-  const [section, setSection] = useState<'workspace' | 'members' | 'audit'>('workspace');
+  const [section, setSection] = useState<'workspace' | 'media' | 'members' | 'audit'>('workspace');
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
@@ -115,7 +116,7 @@ function Workspace() {
     const method = (init.method ?? 'GET').toUpperCase();
     // The Worker rejects any non-GET API request that is not application/json, even when the route reads no body.
     const body = init.body ?? (method === 'GET' || method === 'HEAD' ? undefined : '{}');
-    if (body !== undefined) headers.set('content-type', 'application/json');
+    if (body !== undefined && !headers.has('content-type')) headers.set('content-type', 'application/json');
     const response = await fetch(`${apiBase}${path}`, { ...init, headers, ...(body === undefined ? {} : { body }) });
     if (response.status === 401) {
       setExpired(true);
@@ -282,7 +283,7 @@ function Workspace() {
   }, [api, section, selected]);
 
   useEffect(() => {
-    if (!selected || section === 'workspace') return;
+    if (!selected || section === 'workspace' || section === 'media') return;
     let active = true;
     setLoading(true);
     setError('');
@@ -500,6 +501,8 @@ function Workspace() {
             <nav aria-label="Workspace navigation" className="navigation">
               <button className={section === 'workspace' ? 'nav-item active' : 'nav-item'}
                 onClick={() => setSection('workspace')}>Workspace</button>
+              <button className={section === 'media' ? 'nav-item active' : 'nav-item'}
+                onClick={() => setSection('media')}>Media</button>
               {canManageMembers &&
                 <button className={section === 'members' ? 'nav-item active' : 'nav-item'}
                   onClick={() => setSection('members')}>Members</button>}
@@ -633,6 +636,14 @@ function Workspace() {
                 {selected?.role === 'owner' && ['localhost','127.0.0.1'].includes(window.location.hostname) &&
                   <M3Simulation key={organizationId} org={organizationId} drafts={drafts} api={api} />}
               </>
+            ) : section === 'media' ? (
+              <MediaLibrary
+                key={organizationId}
+                org={organizationId}
+                canManage={canManageDrafts}
+                isOwner={selected.role === 'owner'}
+                api={api}
+              />
             ) : section === 'members' ? (
               <>
                 <div className="page-heading"><div><p className="eyebrow">ACCESS CONTROL</p><h1>Members</h1></div>

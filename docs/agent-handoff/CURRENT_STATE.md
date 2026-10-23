@@ -1,5 +1,65 @@
 # Current state
 
+Checkpoint: H023 — 2026-10-24 (Asia/Calcutta)
+Agent: Antigravity
+Active task: M3-01 Media Foundation (JPEG validation, EXIF stripping, quarantine/upload intents, tenant-isolated media storage adapter, library UI, reference-aware deletion, negative/security tests) audited and verified locally; ready for owner review.
+Repository: C:\my apps\AIwebC\webc-agent
+Branch: m2-instagram-oauth
+Verified HEAD: 59bd838
+
+## H023 deliverable and evidence
+
+- **M3-01 Media Foundation Completed & Audited:**
+  - `packages/security/src/media-validation.ts`:
+    - `validateJpeg`: validates JPEG SOI magic bytes (`0xFF 0xD8`), scans full buffer for active content polyglots (`<script`, `<html>`, `<svg`, `<?php`, `javascript:`), validates SOF0/SOF2 baseline/progressive dimensions (rejects multiple SOF segments, unsupported SOF encodings; width 320px–1440px, height 160px–1800px, aspect ratio 4:5 [0.80] to 1.91:1 [1.91] with 0.01 tolerance [0.79 to 1.92]), decomp-bomb prevention (max 2,592,000 pixels evaluated before dimensions), max byte size <= 8 MB, verifies valid EOI (`0xFF 0xD9`) marker in the tail.
+    - `stripJpegMetadata`: scans markers and strips APP1 (EXIF / GPS / device metadata), APP2-APP15, and COM segments while retaining SOI, JFIF, DQT, DHT, SOF, SOS, and scan data bit-for-bit, cleanly truncating any trailing payload after the final EOI without image re-encoding or compression artifacts.
+    - `computeMediaHash`: deterministic SHA-256 hex digest for immutable content-addressable tracking.
+  - `migrations/0008_m3_media_foundation.sql`: Additive tables `media_assets`, `media_upload_intents`, `media_references`, `media_audit_events` with composite foreign keys to `organization_memberships`.
+  - `packages/data/src/media-store.ts`: `MediaStore` implements intent creation (15-min TTL, 8 MB bound, 50-asset org quota), atomic upload finalization (consuming intent single-use with dual-statement conflict checks, storage rollback on race, JPEG validation, EXIF stripping, hash computation, audit log), asset listing/streaming, reference-aware deletion (atomic D1 batch check preventing deletion if asset is referenced by active drafts/approvals/jobs), intent cleanup for expired intents, missing blob diagnosis on storage restart, and reference tracking. Exported via `@aiwebc/data`.
+  - `apps/mcp-server/src/index.ts`, `api.ts`, `media-routes.ts`:
+    - Implemented a dedicated bounded binary upload path (`POST /api/organizations/:org/media/upload`, max 8 MB, `image/jpeg` required) while preserving the global 16 KiB limit and JSON requirement on all other mutating API routes.
+    - Endpoints: `POST /media/intent`, `POST /media/upload`, `GET /media`, `GET /media/:id`, `GET /media/:id/file` (streaming binary with `Content-Type: image/jpeg` and `X-Content-Type-Options: nosniff`), and `DELETE /media/:id`.
+  - `apps/web/src/MediaLibrary.tsx` & `App.tsx`: Responsive Media Library UI with photo upload, client-side size check, upload header fix, progress indicators, thumbnail grid, dimension/ratio/size tags, clean EXIF badge, SHA-256 preview, and accessible inline delete confirmation (avoiding browser dialogs).
+  - Responsive styling: Added `.media-studio`, `.media-grid`, `.media-card` CSS in `apps/web/src/styles.css` ensuring zero horizontal overflow on 320px, 375px, 390px, 430px, 768px, and 1440px viewports.
+  - Tests:
+    - `tests/media.test.ts`: 10 comprehensive tests validating Instagram JPEG formats, rejection of non-JPEGs/polyglots/bombs/truncation, EXIF stripping, intent creation & replay rejection, tenant isolation, role gating (member/admin/owner), reference-aware deletion, full API integration, full-buffer polyglots, multiple SOF, unsupported encodings, height bounds, concurrency race protection, intent cleanup, storage restart diagnosis, and additive migration verification.
+    - `scripts/ui-test.mjs`: Added full end-to-end Media Library test with Playwright (file upload, notice display, metadata rendering, responsive multi-viewport checks, accessible inline delete flow) passing 17/17 checks without errors or native dialogs.
+
+## Actual checks (H023)
+
+| Command/check | Result |
+| --- | --- |
+| `npm run check` | PASS 78/78 tests; boundaries, typecheck, dry-run build (849.95 KiB / 174.84 KiB gzip), Vite build (20.79 KiB CSS / 382.09 KiB JS) |
+| `node scripts/ui-test.mjs` | PASS 17/17 checks (including Media Library upload/delete and responsive assertions at 320, 375, 390, 430, 768, 1440px) |
+| `node scripts/smoke-synthetic.mjs` | PASS modern and legacy Workers MCP discovery, tenant filtering, preview |
+| `npm run staging:prepare` | PASS dry-run only; staging assets and Worker build verified |
+| `git diff --check` | PASS no whitespace errors |
+| Instruction parity | PASS `check-boundaries.mjs` verified byte-identical instructions |
+
+## Modified and untracked files (local uncommitted)
+
+- Untracked:
+  - `apps/mcp-server/src/media-routes.ts`
+  - `apps/web/src/MediaLibrary.tsx`
+  - `migrations/0008_m3_media_foundation.sql`
+  - `packages/data/src/media-store.ts`
+  - `packages/security/src/media-validation.ts`
+  - `tests/media.test.ts`
+- Modified:
+  - `apps/mcp-server/src/api.ts`
+  - `apps/mcp-server/src/index.ts`
+  - `apps/web/src/App.tsx`
+  - `apps/web/src/styles.css`
+  - `packages/data/src/index.ts`
+  - `packages/security/src/index.ts`
+  - `scripts/ui-test.mjs`
+  - `docs/agent-handoff/CURRENT_STATE.md`, `TASK_TRACKER.md`, `DECISIONS.md`
+  - `.gitignore` (owner's addition preserved untouched)
+
+Next: Owner review of M3-01 Media Foundation. Next planned implementation slice: M3-02 AI Drafting (bounded mock model interface, ideas/captions/hashtags generation, language selection, generation consent, and cost ledger).
+
+## Previous H022 checkpoint (historical)
+
 Checkpoint: H022 — 2026-10-23 (Asia/Calcutta)
 Agent: Antigravity (recovering Codex's interrupted M3-FOUNDATION increment)
 Active task: M3-FOUNDATION local mock approval and publishing-job foundation complete locally; ready for owner review.

@@ -673,3 +673,44 @@ Consequences:
 - Complete, tested local rehearsal of approval -> queue -> simulate -> audit.
 - All existing M1/M2 functionality and tests preserved intact (68/68 passing).
 - Production and live staging remain untouched; live Instagram connection on staging remains unqueried and safe.
+
+## D021 — M3-01 Media Foundation (quarantine, validation, EXIF stripping, storage adapter, library UI, reference-aware deletion) (H023, 2026-10-24)
+Agent: Antigravity. Status: local mock implementation and security tests verified; uncommitted.
+
+Context:
+- Following the M3 brief (H021/D019) and M3-FOUNDATION (H022/D020), M3-01 implements the media foundation for Instagram photo publishing.
+- Instagram photo publishing constraints require: JPEG only (magic bytes 0xFF 0xD8), at most 8 MB, width 320–1440 px, aspect ratio between 4:5 (0.80) and 1.91:1 (1.91). To avoid pixel rounding rejections, a 0.01 tolerance (0.79 to 1.92) is enforced. Decompression bombs are mitigated by bounding total pixels to 2,592,000 (1440x1800).
+- Privacy requirements dictate stripping EXIF / GPS / device metadata without lossy transcoding.
+- Large media uploads must not break or weaken the Worker's existing 16 KiB JSON request body limit.
+
+Decision:
+1. JPEG validation & EXIF stripping (packages/security/src/media-validation.ts):
+   - validateJpeg: verifies SOI magic bytes, scans for active content polyglots (<script, <html, <svg, <?php, javascript:), validates SOF0/SOF2 baseline/progressive dimensions (width 320–1440px, aspect ratio 0.79–1.92, max 2,592,000 pixels, max 8 MB), verifies EOI marker 0xFF 0xD9.
+   - stripJpegMetadata: scans markers and strips APP1 (EXIF / GPS) and APP2-APP15 and COM segments, preserving SOI, JFIF, DQT, DHT, SOF, SOS, and scan data bit-for-bit without decompression/re-encoding.
+   - computeMediaHash: deterministic SHA-256 hex digest for immutable content-addressable tracking.
+2. Additive D1 schema (migrations/0008_m3_media_foundation.sql):
+   - media_assets: organization, id, actor_id, filename, mime_type, byte_size, width, height, aspect_ratio, sha256_hash, storage_key, status (quarantined, ready, deleted).
+   - media_upload_intents: organization, id, actor_id, max_bytes, expected_mime, expires_at (15 min), single-use consumed flag.
+   - media_references: composite reference tracking (draft, job, approval).
+   - media_audit_events: audit trail for intent.created, upload.completed, asset.deleted, upload.rejected.
+3. MediaStore contract (packages/data/src/media-store.ts):
+   - Short-lived upload intent (15-min TTL, max 8 MB, 50 assets/org quota limit).
+   - Single-use atomic consumption of intent upon upload finalization; replaying an intent fails with 409.
+   - Reference-aware deletion: owner cannot delete media currently referenced by an active draft, approval, or job (409 Conflict). Deletion cascades to storage adapter and sets status deleted.
+   - Role gating: Member can read (list, get, stream bytes); Admin can upload; Owner can delete.
+4. Bounded binary upload path (apps/mcp-server/src/index.ts, api.ts, media-routes.ts):
+   - Dedicated streaming binary upload route POST /api/organizations/:org/media/upload accepting image/jpeg up to 8 MB.
+   - Preserves the existing global 16 KiB JSON body limit and application/json content-type requirement across all other mutating API endpoints.
+5. Studio Media Library UI (apps/web/src/MediaLibrary.tsx, App.tsx, styles.css):
+   - Media library navigation tab in Studio SPA.
+   - Responsive grid displaying thumbnail preview, dimensions, aspect ratio, file size, Cleaned EXIF badge, and truncated SHA-256 hash.
+   - Inline non-native accessible confirmation for deletion (avoids native browser dialogs).
+   - Verified zero horizontal overflow on 320px, 375px, 390px, 430px, 768px, and 1440px viewports in both light and dark themes.
+6. Verification:
+   - tests/media.test.ts (10 unit/Miniflare tests covering validation, storage, API, concurrency race conditions, full-buffer polyglots, SOF guards, restart diagnosis, and migrations).
+   - scripts/ui-test.mjs expanded to 17 checks (including end-to-end file upload, responsive layout, delete flow).
+   - npm run check passes 78/78 tests, typecheck, Worker dry-run, and Vite build.
+
+Consequences:
+- Complete, privacy-preserving, and tenant-isolated media foundation ready for integration with draft composing and photo publishing simulation.
+- Zero external calls to Meta, zero credential decryption, zero cloud resource provisioning.

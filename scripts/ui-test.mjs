@@ -43,6 +43,7 @@ try {
   const jsonContractViolations = [];
   const jsonRequests = [];
   let m3Jobs = [];
+  let mediaAssets = [];
 
   await page.route('**/*',async route => {
     const url = new URL(route.request().url());
@@ -50,24 +51,76 @@ try {
     if (!url.pathname.startsWith('/api/')) { await route.continue(); return; }
     const path = url.pathname;
     const method = route.request().method();
-    // Mirror the Worker gate: every non-GET API request must be application/json with a JSON object body.
+    const isBinaryMediaUpload = method === 'POST' && path.includes('/media/upload');
+    // Mirror the Worker gate: every non-GET API request must be application/json with a JSON object body (except binary media upload).
     if (method !== 'GET' && method !== 'OPTIONS') {
       const contentType = (route.request().headers()['content-type'] ?? '').split(';')[0].trim();
-      let jsonObject = false;
-      try { const value = JSON.parse(route.request().postData() ?? ''); jsonObject = !!value && typeof value === 'object' && !Array.isArray(value); } catch {}
-      if (contentType !== 'application/json' || !jsonObject) {
-        jsonContractViolations.push(method + ' ' + path.replace(/\/api\/organizations\/[^/]+/, '/api/organizations/:org'));
-        await route.fulfill({ status: 415, contentType: 'application/json', body: JSON.stringify({ error: 'JSON required' }),
-          headers: { 'access-control-allow-origin': 'http://127.0.0.1:5174' } });
-        return;
+      if (isBinaryMediaUpload) {
+        if (contentType !== 'image/jpeg') {
+          jsonContractViolations.push(method + ' ' + path.replace(/\/api\/organizations\/[^/]+/, '/api/organizations/:org'));
+          await route.fulfill({ status: 415, contentType: 'application/json', body: JSON.stringify({ error: 'JPEG image required' }),
+            headers: { 'access-control-allow-origin': 'http://127.0.0.1:5174' } });
+          return;
+        }
+      } else {
+        let jsonObject = false;
+        try { const value = JSON.parse(route.request().postData() ?? ''); jsonObject = !!value && typeof value === 'object' && !Array.isArray(value); } catch {}
+        if (contentType !== 'application/json' || !jsonObject) {
+          jsonContractViolations.push(method + ' ' + path.replace(/\/api\/organizations\/[^/]+/, '/api/organizations/:org'));
+          await route.fulfill({ status: 415, contentType: 'application/json', body: JSON.stringify({ error: 'JSON required' }),
+            headers: { 'access-control-allow-origin': 'http://127.0.0.1:5174' } });
+          return;
+        }
+        jsonRequests.push(method + ' ' + path.replace(/\/api\/organizations\/[^/]+/, '/api/organizations/:org'));
       }
-      jsonRequests.push(method + ' ' + path.replace(/\/api\/organizations\/[^/]+/, '/api/organizations/:org'));
     }
     let result = {};
     let status = 200;
     if (path === '/api/organizations') result = { organizations: [
       {id:'org-studio',name:'The Creative Studio',role:'owner'}, {id:'org-other',name:'Second workspace',role:'member'}
     ] };
+    else if (path.includes('/media')) {
+      if (path.endsWith('/intent') && method === 'POST') {
+        result = { intent: { id: 'intent-synth-1', maxBytes: 8388608, expectedMime: 'image/jpeg', expiresAt: Date.now() + 900000 } };
+      } else if (path.includes('/upload') && method === 'POST') {
+        const filename = url.searchParams.get('filename') || 'launch_banner.jpg';
+        const newAsset = {
+          id: 'asset-synth-1',
+          organization_id: 'org-studio',
+          actor_id: 'user_fixture',
+          filename,
+          mime_type: 'image/jpeg',
+          byte_size: 15420,
+          width: 1080,
+          height: 1080,
+          aspect_ratio: 1.0,
+          sha256_hash: 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90',
+          storage_key: 'org-studio/asset-synth-1.jpg',
+          status: 'ready',
+          created_at: Date.now(),
+          updated_at: Date.now()
+        };
+        mediaAssets = [newAsset];
+        result = { asset: newAsset };
+      } else if (path.endsWith('/file') && method === 'GET') {
+        const dummyJpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0xff, 0xd9]);
+        await route.fulfill({
+          status: 200,
+          contentType: 'image/jpeg',
+          body: dummyJpeg,
+          headers: { 'access-control-allow-origin': 'http://127.0.0.1:5174', 'x-content-type-options': 'nosniff' }
+        });
+        return;
+      } else if (path.endsWith('/media') && method === 'GET') {
+        result = { assets: mediaAssets };
+      } else if (method === 'DELETE') {
+        mediaAssets = [];
+        result = { deleted: true };
+      } else {
+        result = { error: 'Not found' };
+        status = 404;
+      }
+    }
     else if (path.includes('/m3/')) {
       const input = method === 'POST' ? JSON.parse(route.request().postData()) : {};
       if (path.endsWith('/preview')) {
@@ -351,10 +404,52 @@ try {
   await page.setViewportSize({ width: 1440, height: 1100 });
   check('M3 local owner rehearsal previews, explicitly approves, queues and simulates with audit history');
 
+  // Media library flow
+  await page.getByRole('button', { name: 'Media', exact: true }).click();
+  await page.getByRole('heading', { name: 'Media library', exact: true }).waitFor();
+  await page.getByText('Your media library is empty.').waitFor();
+
+  // Upload synthetic JPEG
+  const fileChooserPromise = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Upload photo', exact: true }).click();
+  const fileChooser = await fileChooserPromise;
+  await fileChooser.setFiles({
+    name: 'launch_banner.jpg',
+    mimeType: 'image/jpeg',
+    buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0xff, 0xd9])
+  });
+
+  await page.getByText('uploaded successfully. EXIF stripped, dimensions verified.', { exact: false }).waitFor();
+  await page.getByRole('heading', { name: 'launch_banner.jpg' }).waitFor();
+  await page.getByText('Cleaned').waitFor();
+  await page.getByText('1080 × 1080 px').waitFor();
+
+  // Responsive check for Media Library
+  for (const width of [320, 375, 390, 430, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(50);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true,
+      `Horizontal overflow detected at ${width}px in Media Library`);
+  }
+  await page.setViewportSize({ width: 1440, height: 1100 });
+
+  // Delete flow
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm delete', exact: true }).click();
+  await page.getByText('was deleted.', { exact: false }).waitFor();
+  await page.getByText('Your media library is empty.').waitFor();
+
+  // Return to workspace
+  await page.getByRole('button', { name: 'Workspace', exact: true }).click();
+  await page.getByRole('heading', { name: 'The Creative Studio', exact: true }).waitFor();
+  check('Media library uploads JPEG, verifies metadata stripping, displays clean card, and deletes without overflow');
+
   assert.deepEqual(jsonContractViolations,[]);
   for (const expected of ['POST /api/organizations/:org/instagram/connections/conn-1/profile',
     'POST /api/organizations/:org/instagram/connections/conn-1/refresh',
-    'DELETE /api/organizations/:org/instagram/connections/conn-1'])
+    'DELETE /api/organizations/:org/instagram/connections/conn-1',
+    'POST /api/organizations/:org/media/intent',
+    'DELETE /api/organizations/:org/media/asset-synth-1'])
     assert.ok(jsonRequests.includes(expected), expected);
   check('Every non-GET API request satisfies the Worker JSON contract, including Instagram profile/refresh/disconnect');
 

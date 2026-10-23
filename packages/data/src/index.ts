@@ -182,3 +182,5 @@ export { InstagramStore, INSTAGRAM_REFRESH_MIN_AGE_MS, INSTAGRAM_REFRESH_LEASE_M
   type InstagramRefreshLease, type InstagramLifecycle, InstagramProviderStore, INSTAGRAM_PROVIDER_SKEW_MS,
   type InstagramDeletionRecord } from './instagram.ts';
 export { M3MockStore, type MockJob } from './m3-mock.ts';
+export { MediaStore, MemoryMediaStorageAdapter, sharedMediaStorage, type MediaAssetRecord,
+  type MediaUploadIntent, type MediaStorageAdapter } from './media-store.ts';
