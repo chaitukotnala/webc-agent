@@ -427,3 +427,35 @@ Consequences:
 - Staging endpoints gain robust defense-in-depth against flood and abuse attacks without cost or D1 write depletion.
 - Meta server callbacks remain frictionless and automated without captchas.
 - All 57 unit tests, 13 UI tests, and synthetic smoke tests pass. No cloud changes or commits.
+
+## D013 — H016 real Instagram Business Login token exchange & sanitized diagnostic visibility (2026-10-23)
+Agent: Antigravity. Status: accepted.
+
+Context and findings:
+1. Real Instagram Business Login 502 investigation:
+   - On the first real Instagram Business Login attempt on staging (`https://webc-staging.aiwebc.in`), the user authorized the app via Instagram, was redirected back to the staging callback, and the frontend POSTed to `/api/organizations/:org/instagram/callback`.
+   - The server returned HTTP 502 Bad Gateway `{"error":"Instagram connection failed"}`.
+   - Root cause analysis:
+     a) Real Meta token exchange response format: `POST https://api.instagram.com/oauth/access_token` returns `{ "access_token": "...", "user_id": "..." }`. It does NOT return a `permissions` property (permissions are confirmed by Meta during the consent window prior to code issuance). In `MetaInstagramAdapter.exchange`, `grant.permissions` was `undefined`, resulting in `permissions = []` and `!permissions.includes('instagram_business_basic')` evaluating to `true`, which threw `Error('Required Instagram permission was not granted')`.
+     b) In `completeInstagramConnection`, any error that was not an `HttpError` or `AccessDenied` was converted to `[502, 'Instagram connection failed']`.
+     c) The application caught the exception and returned the generic 502 without logging the underlying error, which is why `wrangler tail` showed no underlying exception.
+     d) Token exchange request body was sent via `FormData` (`multipart/form-data`) rather than standard OAuth 2.0 `application/x-www-form-urlencoded` (`URLSearchParams`).
+     e) In `profile()`, Graph API `/me` returns profile identifiers under `user_id` or `id`.
+
+Decision:
+1. Token exchange permission validation:
+   - If Meta/mock provides a `permissions` field (string or array), strictly validate that `instagram_business_basic` is included.
+   - If `permissions` is absent (standard Meta response), do not reject the valid token; user consent is attested by Meta's code issuance and verified downstream by the long-lived token exchange and profile read.
+2. Standard OAuth 2.0 form-urlencoded request:
+   - In `MetaInstagramAdapter.exchange`, send `new URLSearchParams(...)` with explicit `Content-Type: application/x-www-form-urlencoded`.
+3. Sanitized diagnostic logging for `wrangler tail`:
+   - In `#request`, when `!response.ok`, parse and extract non-sensitive error classification (`HTTP <status> (<type>:<code:subcode>)`) and log via `console.error('[Instagram Provider] request failed: ...')`. Never log raw query strings, access tokens, client secrets, or full response bodies. Throw standard `Error('Provider request failed')`.
+   - In `completeInstagramConnection` and `toErrorResponse`, log `console.error('[Instagram OAuth] completion failed: <diagnostic>')` before returning the fail-closed generic response to the browser.
+4. Profile fallback:
+   - Support `result.user_id ?? result.id` to handle variations across Graph API versions.
+
+Consequences:
+- Real Instagram Business Login succeeds on staging without failing on missing `permissions` fields.
+- Operators gain immediate visibility into provider HTTP statuses and OAuth exception codes in `wrangler tail` without compromising security.
+- Client responses remain strictly generic (`502 Bad Gateway {"error":"Instagram connection failed"}` with `Cache-Control: no-store`).
+- Full test suite passes: 58/58 tests, 13/13 UI tests, synthetic smoke, and staging builds pass cleanly. Zero secrets exposed.

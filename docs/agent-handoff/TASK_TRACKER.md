@@ -109,3 +109,16 @@ Maintainer: Antigravity; shared with GitHub Copilot and Codex. Status is scoped 
   npm run check PASS 57/57, UI PASS 13/13, synthetic smoke PASS, staging build/dry-run PASS, local migrations PASS.
   Preserved approved UI, uncommitted owner .gitignore, and identical instruction parity. No commit, push,
   deploy, cloud changes or live OAuth enablement. Live acceptance remains BLOCKED awaiting owner cloud approval.
+
+- H016 (Antigravity, 2026-10-23): real Instagram OAuth 502 root cause investigation & fix per D013.
+  Investigated 502 Bad Gateway failure during first real staging Instagram connection on POST /api/.../callback.
+  Identified root cause: Meta token exchange endpoint (POST api.instagram.com/oauth/access_token) returns only
+  access_token and user_id, without a permissions field; previous implementation threw 'Required Instagram permission
+  was not granted' when grant.permissions was undefined, which completeInstagramConnection caught and converted
+  to 502 without logging. Switched token exchange request body to standard URLSearchParams (application/x-www-form-urlencoded),
+  made permissions validation optional (strictly validated when present, not required when absent), and supported
+  id fallback in profile(). Added sanitized diagnostic logging (console.error) in routes and adapter without secret exposure.
+  Added regression tests in tests/instagram.test.ts reproducing real Meta responses and verifying the fix.
+  npm run check PASS 58/58, UI PASS 13/13, synthetic smoke PASS, staging build/dry-run PASS, local migrations PASS.
+  Preserved approved UI, uncommitted owner .gitignore, and identical instruction parity. No commit, push,
+  deploy, cloud changes or live OAuth enablement. Live acceptance remains BLOCKED awaiting owner cloud deployment.

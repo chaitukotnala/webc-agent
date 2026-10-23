@@ -40,9 +40,41 @@ export class MetaInstagramAdapter implements InstagramReadAdapter {
   async #request(url: string, init: RequestInit): Promise<Record<string, unknown>> {
     try {
       const response = await this.#fetch(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(10_000) });
-      if (!response.ok) { await response.body?.cancel(); throw new Error(); }
+      if (!response.ok) {
+        let errorCategory = `HTTP ${response.status}`;
+        try {
+          const reader = response.body?.getReader();
+          if (reader) {
+            let errSize = 0;
+            const errChunks: Uint8Array[] = [];
+            for (;;) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              errSize += value.byteLength;
+              if (errSize > 4096) { await reader.cancel(); break; }
+              errChunks.push(value);
+            }
+            reader.releaseLock();
+            const errBuffer = new Uint8Array(errSize);
+            let errOffset = 0;
+            for (const chunk of errChunks) { errBuffer.set(chunk, errOffset); errOffset += chunk.length; }
+            const errJson = JSON.parse(new TextDecoder().decode(errBuffer));
+            if (errJson && typeof errJson === 'object' && errJson.error && typeof errJson.error === 'object') {
+              const err = errJson.error as Record<string, unknown>;
+              const type = typeof err.type === 'string' && /^[\w]+$/.test(err.type) ? err.type : '';
+              const code = typeof err.code === 'number' ? String(err.code) : '';
+              const subcode = typeof err.error_subcode === 'number' ? `:${err.error_subcode}` : '';
+              if (type || code) errorCategory += ` (${type || 'Error'}:${code}${subcode})`;
+            }
+          }
+        } catch {
+          await response.body?.cancel().catch(() => undefined);
+        }
+        console.error(`[Instagram Provider] request failed: ${errorCategory}`);
+        throw new Error('Provider request failed');
+      }
       const reader = response.body?.getReader();
-      if (!reader) throw new Error();
+      if (!reader) throw new Error('Provider request failed');
       let size = 0;
       const chunks: Uint8Array[] = [];
       try {
@@ -50,7 +82,7 @@ export class MetaInstagramAdapter implements InstagramReadAdapter {
           const { value, done } = await reader.read();
           if (done) break;
           size += value.byteLength;
-          if (size > 32_768) { await reader.cancel(); throw new Error(); }
+          if (size > 32_768) { await reader.cancel(); throw new Error('Provider request failed'); }
           chunks.push(value);
         }
       } finally { reader.releaseLock(); }
@@ -58,18 +90,37 @@ export class MetaInstagramAdapter implements InstagramReadAdapter {
       let offset = 0;
       for (const chunk of chunks) { buffer.set(chunk, offset); offset += chunk.length; }
       return object(JSON.parse(new TextDecoder().decode(buffer)));
-    } catch { throw new Error('Provider request failed'); }
+    } catch (error) {
+      if (error instanceof Error && error.message === 'Provider request failed') throw error;
+      throw new Error('Provider request failed');
+    }
   }
   async exchange(code: string): Promise<InstagramGrant> {
     if (!code || code.length > 4096) throw new Error('Invalid authorization response');
-    const form = new FormData();
-    for (const [key,value] of Object.entries({ client_id: this.#config.appId, client_secret: this.#config.appSecret,
-      grant_type: 'authorization_code', redirect_uri: this.#config.redirectUri, code })) form.set(key,value);
-    const response = await this.#request('https://api.instagram.com/oauth/access_token', { method: 'POST', body: form });
+    const body = new URLSearchParams({
+      client_id: this.#config.appId,
+      client_secret: this.#config.appSecret,
+      grant_type: 'authorization_code',
+      redirect_uri: this.#config.redirectUri,
+      code
+    });
+    const response = await this.#request('https://api.instagram.com/oauth/access_token', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body
+    });
     const grant = object(Array.isArray(response.data) ? response.data[0] : response);
-    const permissions = typeof grant.permissions === 'string' ? grant.permissions.split(',').map(x=>x.trim()) : [];
-    if (typeof grant.access_token !== 'string' || !grant.access_token || grant.access_token.length > 8192 ||
-      !permissions.includes(INSTAGRAM_SCOPE)) throw new Error('Required Instagram permission was not granted');
+    const permissions = typeof grant.permissions === 'string'
+      ? grant.permissions.split(',').map(x => x.trim())
+      : Array.isArray(grant.permissions)
+      ? grant.permissions.filter((x): x is string => typeof x === 'string')
+      : null;
+    if (permissions && !permissions.includes(INSTAGRAM_SCOPE)) {
+      throw new Error('Required Instagram permission was not granted');
+    }
+    if (typeof grant.access_token !== 'string' || !grant.access_token || grant.access_token.length > 8192) {
+      throw new Error('Invalid authorization response');
+    }
     // App-scoped user ID: needed to match Meta deauthorize/data-deletion callbacks. Fail closed without it.
     const rawUser = grant.user_id;
     const userId = typeof rawUser === 'number' && Number.isSafeInteger(rawUser) && rawUser > 0 ? String(rawUser) : rawUser;
@@ -102,9 +153,17 @@ export class MetaInstagramAdapter implements InstagramReadAdapter {
     // Token in Authorization, never a URL/query that could enter URL logs.
     const result = await this.#request('https://graph.instagram.com/v25.0/me?fields=user_id,username',
       { method: 'GET', headers: { authorization: 'Bearer ' + token } });
-    if (typeof result.user_id !== 'string' || !/^\d{1,32}$/.test(result.user_id) ||
+    const rawUser = result.user_id ?? result.id;
+    const userId = typeof rawUser === 'string'
+      ? rawUser
+      : typeof rawUser === 'number' && Number.isInteger(rawUser) && rawUser > 0
+      ? String(rawUser)
+      : typeof rawUser === 'bigint'
+      ? rawUser.toString()
+      : null;
+    if (!userId || !/^\d{1,32}$/.test(userId) ||
       typeof result.username !== 'string' || !/^[\w.]{1,30}$/.test(result.username))
       throw new Error('Invalid Instagram profile');
-    return { userId: result.user_id, username: result.username };
+    return { userId, username: result.username };
   }
 }

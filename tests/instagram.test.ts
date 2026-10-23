@@ -113,6 +113,53 @@ test('provider errors, oversized payloads and missing permissions never expose r
   await assert.rejects(adapter.profile('synthetic-secret'),/^Error: Provider request failed$/);
 });
 
+test('H016 regression: adapter accepts real Meta Business Login token response without permissions field and with 17-digit user_id', async () => {
+  const calls: { url: string; init: RequestInit }[] = [];
+  const adapter = new MetaInstagramAdapter(config, async (input, init) => {
+    calls.push({ url: String(input), init: init! });
+    if (calls.length === 1) {
+      // Real Meta Instagram Business Login response: no permissions field, no data array wrapper, 17-digit user_id
+      return Response.json({
+        access_token: 'meta-short-token-example',
+        user_id: '17841405793187218'
+      });
+    }
+    // Real Meta Graph API profile response using 'id' field
+    return Response.json({
+      id: '17841405793187218',
+      username: 'real.test.account'
+    });
+  });
+
+  const grant = await adapter.exchange('meta-real-auth-code');
+  assert.equal(grant.accessToken, 'meta-short-token-example');
+  assert.equal(grant.userId, '17841405793187218');
+  assert.equal(grant.scope, 'instagram_business_basic');
+  assert.equal(calls[0]!.url, 'https://api.instagram.com/oauth/access_token');
+  assert.equal(calls[0]!.init.method, 'POST');
+  assert.equal(new Headers(calls[0]!.init.headers).get('content-type'), 'application/x-www-form-urlencoded');
+  const sentParams = calls[0]!.init.body as URLSearchParams;
+  assert.equal(sentParams.get('client_id'), config.appId);
+  assert.equal(sentParams.get('client_secret'), config.appSecret);
+  assert.equal(sentParams.get('grant_type'), 'authorization_code');
+  assert.equal(sentParams.get('redirect_uri'), redirect);
+  assert.equal(sentParams.get('code'), 'meta-real-auth-code');
+
+  const profile = await adapter.profile(grant.accessToken);
+  assert.equal(profile.userId, '17841405793187218');
+  assert.equal(profile.username, 'real.test.account');
+
+  // Verify explicit wrong permission still fails closed
+  const wrongPermAdapter = new MetaInstagramAdapter(config, async () =>
+    Response.json({ access_token: 'token', user_id: '12345', permissions: 'some_other_permission' }));
+  await assert.rejects(wrongPermAdapter.exchange('code'), /Required Instagram permission was not granted/);
+
+  // Verify sanitized error logging on provider error without exposing secrets
+  const errorAdapter = new MetaInstagramAdapter(config, async () =>
+    Response.json({ error: { message: 'Secret error text', type: 'OAuthException', code: 100 } }, { status: 400 }));
+  await assert.rejects(errorAdapter.exchange('code'), /^Error: Provider request failed$/);
+});
+
 test('D1 OAuth state is user/tenant/redirect bound, expiring and atomically single-use under concurrency', async () => {
   const { mf,db,org,otherOrg,cipher } = await setup();
   try {

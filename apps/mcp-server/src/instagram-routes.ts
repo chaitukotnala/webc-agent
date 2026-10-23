@@ -26,6 +26,8 @@ function service(db: D1Database, identity: Identity, runtime: InstagramRuntime, 
 }
 
 function toErrorResponse(error: unknown, fallback = 'Instagram request failed'): Response {
+  const diagnostic = error instanceof Error ? error.message : 'Unknown error';
+  console.error(`[Instagram OAuth] request failed: ${diagnostic}`);
   const [status, message] = error instanceof HttpError ? [error.status, error.message]
     : error instanceof AccessDenied ? [403, 'Forbidden'] : [502, fallback];
   const headers = sensitiveHeaders();
@@ -83,6 +85,8 @@ export async function completeInstagramConnection(request: Request, input: Recor
     const connection = await service(db, identity, runtime, now).complete(org, callback, cookieHeader);
     return new Response(JSON.stringify({ connection }), { status: 201, headers });
   } catch (error) {
+    const diagnostic = error instanceof Error ? error.message : 'Unknown error';
+    console.error(`[Instagram OAuth] completion failed: ${diagnostic}`);
     const [status, message] = error instanceof HttpError ? [error.status, error.message]
       : error instanceof AccessDenied ? [403, 'Forbidden'] : [502, 'Instagram connection failed'];
     return new Response(JSON.stringify({ error: message }), { status, headers });
