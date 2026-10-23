@@ -347,3 +347,26 @@ with new OAuth disabled. All 49 automated tests pass; 13 browser tests and synth
 Migration 0006 preserves existing data and adds only bounded non-identifying callback observations.
 This evidence does not establish real Meta callback namespace/signing context. Local preparation is
 complete; M2-06/M2-07 live acceptance remains blocked pending owner-approved configuration and testing.
+
+## D011 — H014 security remediation: file ACL hardening and staging CSP-Report-Only (2026-10-23)
+Agent: Antigravity. Status: accepted.
+
+Context and findings:
+1. Windows NTFS permissions on staging secrets:
+   - `infra/cloudflare/staging.secrets.json` contained inherited access permissions (`BUILTIN\Users:(RX)` and `NT AUTHORITY\Authenticated Users:(M)`), allowing non-administrative local accounts read and modification access.
+   - Requirement: restrict access to the file owner and essential system identities while preserving least privilege and backing up the ACL.
+   - Decision: ACL backed up to `work/staging.secrets.acl.bak` (native icacls descriptor) and `work/staging.secrets.acl.xml` (.NET FileSecurity). Inheritance was disabled (`/inheritance:r`) and explicit Full Control granted only to the intended owner (`CHAITU\ctany`), `NT AUTHORITY\SYSTEM`, and `BUILTIN\Administrators`. File contents and credentials were never displayed, printed, or exposed in logs, console, or reports.
+2. Staging Content Security Policy with Clerk:
+   - In H013, staging enforced a minimal CSP (`base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self' https://*.clerk.accounts.dev`).
+   - Official Clerk documentation requires domains across multiple directives:
+     - `script-src` and `frame-src`: `https://*.clerk.accounts.dev`, `https://challenges.cloudflare.com` (Turnstile), `https://*.protect.clerk.com` (abuse/fraud protection).
+     - `connect-src`: `https://*.clerk.accounts.dev`, `https://*.protect.clerk.com:*` (explicit wildcard port required by Clerk), `https://challenges.cloudflare.com`.
+     - `img-src`: `'self' data: https://img.clerk.com`.
+     - `style-src`: `'self' 'unsafe-inline'` (runtime CSS-in-JS).
+     - `worker-src`: `'self' blob:`.
+   - Decision: Implement a staging-only `Content-Security-Policy-Report-Only` header via `stagingHeaders` (`apps/mcp-server/src/staging.ts`). This allows comprehensive browser reporting of policy compliance and violations during staging testing in DevTools without blocking resources or breaking unpredictable Clerk edge behavior. The minimal enforced CSP is retained as the baseline. Non-staging environments (`local`, `test`) do not include this header.
+
+Consequences:
+- Local staging secrets are protected against unauthorized local user access.
+- Staging environment gains full CSP diagnostic coverage compatible with Clerk authentication.
+- UI, lockfile, and instruction parity remain completely intact. No production changes, deployments, commits, or pushes were performed. Live Instagram OAuth remains disabled.

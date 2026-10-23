@@ -15,3 +15,5 @@ coverage/
 .DS_Store
 work/
 infra/cloudflare/wrangler.staging.owner.json
+
+/infra/cloudflare/staging.secrets.json

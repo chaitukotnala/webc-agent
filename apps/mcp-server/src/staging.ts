@@ -4,6 +4,7 @@ export interface StagingEnv {
   APP_ENV?: string;
   APP_ORIGIN?: string;
   CLERK_AUDIENCE?: string;
+  CLERK_ISSUER?: string;
   STAGING_ALLOWED_USER_IDS?: string;
   ALLOW_TEST_IDENTITY?: string;
   ASSETS?: { fetch(request: Request): Promise<Response> };
@@ -31,7 +32,32 @@ export function authorizeStaging(identity: Identity, config: StagingConfig | nul
   return identity;
 }
 
-export function stagingHeaders(response: Response): Response {
+export function buildClerkReportOnlyCsp(issuer?: string): string {
+  let extraOrigin = '';
+  if (issuer) {
+    try {
+      const u = new URL(issuer);
+      if (u.protocol === 'https:' && !u.hostname.endsWith('.clerk.accounts.dev')) {
+        extraOrigin = ' ' + u.origin;
+      }
+    } catch {}
+  }
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'unsafe-inline' https://*.clerk.accounts.dev https://challenges.cloudflare.com https://*.protect.clerk.com${extraOrigin}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: https://img.clerk.com",
+    `connect-src 'self' https://*.clerk.accounts.dev https://*.protect.clerk.com:* https://challenges.cloudflare.com${extraOrigin}`,
+    "frame-src 'self' https://challenges.cloudflare.com https://*.protect.clerk.com",
+    "worker-src 'self' blob:",
+    "object-src 'none'",
+    "base-uri 'self'",
+    `form-action 'self' https://*.clerk.accounts.dev${extraOrigin}`,
+    "frame-ancestors 'none'"
+  ].join('; ');
+}
+
+export function stagingHeaders(response: Response, env?: StagingEnv): Response {
   const headers = new Headers(response.headers);
   headers.set('strict-transport-security', 'max-age=31536000');
   headers.set('x-content-type-options', 'nosniff');
@@ -44,5 +70,7 @@ export function stagingHeaders(response: Response): Response {
   // tested against the owner's chosen instance; these directives do not break its login flow.
   if (!headers.has('content-security-policy'))
     headers.set('content-security-policy', "base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self' https://*.clerk.accounts.dev");
+  if (!headers.has('content-security-policy-report-only'))
+    headers.set('content-security-policy-report-only', buildClerkReportOnlyCsp(env?.CLERK_ISSUER));
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }

@@ -204,10 +204,10 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     try {
       const response = await handleRequest(request, env);
-      return env.APP_ENV === 'staging' ? stagingHeaders(response) : response;
+      return env.APP_ENV === 'staging' ? stagingHeaders(response, env) : response;
     } catch {
       const response = json({ error: 'Request unavailable' }, 503);
-      return env.APP_ENV === 'staging' ? stagingHeaders(response) : response;
+      return env.APP_ENV === 'staging' ? stagingHeaders(response, env) : response;
     }
   }
 };
