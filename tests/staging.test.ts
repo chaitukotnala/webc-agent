@@ -6,7 +6,16 @@ import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { Store } from '@aiwebc/data';
 import worker, { type Env } from '../apps/mcp-server/src/index.ts';
-import { stagingConfig } from '../apps/mcp-server/src/staging.ts';
+import {
+  stagingConfig,
+  buildClerkReportOnlyCsp,
+  resetStagingRateLimits,
+  validateStagingRequest,
+  getStagingRateLimitBucketCount,
+  MAX_RATE_LIMIT_BUCKETS,
+  checkStagingRateLimit,
+  extractClientIp
+} from '../apps/mcp-server/src/staging.ts';
 import { loadInstagramProviderSetup } from '../apps/mcp-server/src/instagram-config.ts';
 
 const origin = 'https://webc-staging.example.test';
@@ -44,6 +53,22 @@ test('staging serves only an explicit HTTPS origin with OAuth off, rejects unsaf
   const own = await call('/health', base, { headers: { origin } });
   assert.equal(own.status, 200);
   assert.match(own.headers.get('strict-transport-security') ?? '', /max-age/);
+  const cspRo = own.headers.get('content-security-policy-report-only') ?? '';
+  assert.match(cspRo, /default-src 'self'/);
+  assert.match(cspRo, /script-src[^;]*https:\/\/\*\.clerk\.accounts\.dev/);
+  assert.match(cspRo, /script-src[^;]*https:\/\/challenges\.cloudflare\.com/);
+  assert.match(cspRo, /script-src[^;]*https:\/\/\*\.protect\.clerk\.com/);
+  assert.match(cspRo, /connect-src[^;]*https:\/\/\*\.protect\.clerk\.com:\*/);
+  assert.match(cspRo, /img-src[^;]*https:\/\/img\.clerk\.com/);
+  assert.match(cspRo, /frame-src[^;]*https:\/\/challenges\.cloudflare\.com/);
+  assert.match(cspRo, /worker-src[^;]*blob:/);
+  assert.match(cspRo, /frame-ancestors 'none'/);
+  const localHealth = await worker.fetch(new Request('http://127.0.0.1:8788/health'), { APP_ENV: 'local' });
+  assert.equal(localHealth.headers.get('content-security-policy-report-only'), null);
+  const customPolicy = buildClerkReportOnlyCsp('https://auth.custom-domain.test');
+  assert.match(customPolicy, /script-src[^;]*https:\/\/auth\.custom-domain\.test/);
+  assert.match(customPolicy, /connect-src[^;]*https:\/\/auth\.custom-domain\.test/);
+  assert.match(customPolicy, /form-action[^;]*https:\/\/auth\.custom-domain\.test/);
 });
 
 test('staging assets cannot swallow protected routes or receive credentials and callback query strings', async () => {
@@ -215,4 +240,293 @@ test('same-origin staging synthetic connect, read-only profile, callback observa
     assert.equal(calls, 3);
     assert.equal((await call('/health', { ...env, INSTAGRAM_REDIRECT_URI: 'https://other.example.test/callback' })).status, 503);
   } finally { globalThis.fetch = originalFetch; await mf.dispose(); }
+});
+
+test('staging ingress blocks malicious requests, traversal, control characters, header bombs and invalid methods', async () => {
+  resetStagingRateLimits();
+  // Path traversal attempts
+  for (const maliciousPath of ['/..%2fhealth', '/%252e%252e/health', '/api/..%2fsecret', '/api/%252e%252e/admin', '/..%5cetc']) {
+    const res = await call(maliciousPath);
+    assert.equal(res.status, 400);
+    assert.equal((await res.json() as { error: string }).error, 'Invalid request path');
+  }
+  // Malformed URL percent-encoding
+  for (const malformedPath of ['/health%zz', '/api/%E0%A4%A']) {
+    const res = await call(malformedPath);
+    assert.equal(res.status, 400);
+    assert.equal((await res.json() as { error: string }).error, 'Malformed URL encoding');
+  }
+  // Path segment length bound
+  const longSegmentPath = '/api/' + 'a'.repeat(257);
+  const longSegmentRes = await call(longSegmentPath);
+  assert.equal(longSegmentRes.status, 400);
+  assert.equal((await longSegmentRes.json() as { error: string }).error, 'Path segment too long');
+  // Control characters and null bytes
+  for (const nullBytePath of ['/health%00', '/health?param=1%002']) {
+    const res = await call(nullBytePath);
+    assert.equal(res.status, 400);
+    assert.equal((await res.json() as { error: string }).error, 'Invalid control characters in request');
+  }
+  // Oversized query strings
+  const bigQuery = '/health?' + 'a'.repeat(1025);
+  const bigQueryRes = await call(bigQuery);
+  assert.equal(bigQueryRes.status, 400);
+  assert.equal((await bigQueryRes.json() as { error: string }).error, 'Query string rejected');
+
+  // Header line bombs and invalid header characters
+  const bigHeaderRes = await call('/health', base, { headers: { 'x-huge-line': 'h'.repeat(4097) } });
+  assert.equal(bigHeaderRes.status, 400);
+  assert.equal((await bigHeaderRes.json() as { error: string }).error, 'Header line rejected');
+
+  const mockReq = {
+    url: origin + '/health',
+    method: 'GET',
+    headers: new Map([['x-bad', 'value\0bad']])
+  } as unknown as Request;
+  const mockRes = validateStagingRequest(mockReq, new URL(origin + '/health'));
+  assert.equal(mockRes.valid, false);
+  if (!mockRes.valid) assert.equal(mockRes.message, 'Invalid header characters');
+
+  // Disallowed HTTP methods on fixed endpoints
+  assert.equal((await call('/health', base, { method: 'POST' })).status, 405);
+  assert.equal((await call('/mcp', base, { method: 'GET' })).status, 405);
+  assert.equal((await call('/oauth/instagram/deauthorize', base, { method: 'GET' })).status, 405);
+  assert.equal((await call('/oauth/instagram/data-deletion', base, { method: 'GET' })).status, 405);
+  assert.equal((await call('/oauth/instagram/deletion-status', base, { method: 'POST' })).status, 405);
+  assert.equal((await call('/oauth/instagram/callback', base, { method: 'POST' })).status, 405);
+});
+
+test('staging ingress rate-limits endpoints by category with Retry-After and recovers after time window', async () => {
+  resetStagingRateLimits();
+  const testEnv: Env = {
+    ...base,
+    STAGING_RATE_LIMITS: {
+      deletion_status: { windowMs: 1000, maxRequests: 2 }
+    }
+  };
+  const r1 = await call('/oauth/instagram/deletion-status?id=code1', testEnv);
+  assert.equal(r1.status, 404);
+  const r2 = await call('/oauth/instagram/deletion-status?id=code2', testEnv);
+  assert.equal(r2.status, 404);
+  const r3 = await call('/oauth/instagram/deletion-status?id=code3', testEnv);
+  assert.equal(r3.status, 429);
+  assert.equal(r3.headers.get('retry-after') !== null, true);
+  assert.equal(r3.headers.get('cache-control'), 'no-store');
+  assert.match(r3.headers.get('content-security-policy-report-only') ?? '', /script-src/);
+  const body = await r3.json() as { error: string };
+  assert.equal(body.error, 'Rate limit exceeded');
+
+  // Wait for window to expire and verify recovery
+  await new Promise(resolve => setTimeout(resolve, 1050));
+  const r4 = await call('/oauth/instagram/deletion-status?id=code4', testEnv);
+  assert.equal(r4.status, 404);
+});
+
+test('staging ingress handles high concurrency atomically without race conditions', async () => {
+  resetStagingRateLimits();
+  const raceEnv: Env = {
+    ...base,
+    STAGING_RATE_LIMITS: {
+      health_asset: { windowMs: 10_000, maxRequests: 5 }
+    }
+  };
+  const clientIp = '198.51.100.42';
+  const requests = Array.from({ length: 20 }, () =>
+    call('/health', raceEnv, { headers: { 'cf-connecting-ip': clientIp } })
+  );
+  const responses = await Promise.all(requests);
+  const passed = responses.filter(r => r.status === 200).length;
+  const throttled = responses.filter(r => r.status === 429).length;
+  assert.equal(passed, 5);
+  assert.equal(throttled, 15);
+  for (const t of responses.filter(r => r.status === 429)) {
+    assert.equal(t.headers.get('retry-after') !== null, true);
+    assert.equal((await t.json() as { error: string }).error, 'Rate limit exceeded');
+  }
+});
+
+test('staging ingress prevents header IP spoofing, path manipulation and origin bypasses', async () => {
+  resetStagingRateLimits();
+  const spoofEnv: Env = {
+    ...base,
+    STAGING_RATE_LIMITS: {
+      health_asset: { windowMs: 10_000, maxRequests: 2 },
+      deletion_status: { windowMs: 10_000, maxRequests: 1 }
+    }
+  };
+  // Exhaust limit on real IP 10.0.0.1
+  await call('/health', spoofEnv, { headers: { 'cf-connecting-ip': '10.0.0.1', 'x-forwarded-for': '1.1.1.1' } });
+  await call('/health', spoofEnv, { headers: { 'cf-connecting-ip': '10.0.0.1', 'x-forwarded-for': '2.2.2.2' } });
+  // Attacker tries to change x-forwarded-for to bypass
+  const spoofAttempt = await call('/health', spoofEnv, { headers: { 'cf-connecting-ip': '10.0.0.1', 'x-forwarded-for': '3.3.3.3' } });
+  assert.equal(spoofAttempt.status, 429);
+
+  // Path normalization bypass attempt
+  const p1 = await call('/oauth/instagram/deletion-status', spoofEnv);
+  assert.equal(p1.status, 404);
+  // Trying with trailing slash or query string still maps to same category
+  const p2 = await call('/oauth/instagram/deletion-status/', spoofEnv);
+  assert.equal(p2.status, 429);
+  const p3 = await call('/oauth/instagram/deletion-status?id=test', spoofEnv);
+  assert.equal(p3.status, 429);
+
+  // Origin spoofing attempt is denied
+  const originBypass = await call('/health', base, { headers: { origin: 'https://attacker.evil' } });
+  assert.equal(originBypass.status, 403);
+});
+
+test('staging ingress permits Meta server callbacks without interactive challenges and with independent limits', async () => {
+  resetStagingRateLimits();
+  const callbackEnv: Env = {
+    ...base,
+    INSTAGRAM_CALLBACKS_ENABLED: 'true',
+    INSTAGRAM_CALLBACK_APP_SECRET: 'synthetic-callback-secret',
+    INSTAGRAM_REDIRECT_URI: origin + '/oauth/instagram/callback',
+    INSTAGRAM_CALLBACK_ID_MODE: 'observe',
+    STAGING_RATE_LIMITS: {
+      meta_callback: { windowMs: 10_000, maxRequests: 2 },
+      health_asset: { windowMs: 10_000, maxRequests: 1 }
+    }
+  };
+  // Exhaust health_asset limit
+  await call('/health', callbackEnv);
+  assert.equal((await call('/health', callbackEnv)).status, 429);
+
+  // Meta callback from the same or different IP is in independent bucket and passes through without interactive challenges
+  const res = await call('/oauth/instagram/deauthorize', callbackEnv, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: 'signed_request=synthetic'
+  });
+  // No 302, no captcha, no interactive challenge. Reaches D1/handler check (503 because D1 is not wired in base).
+  assert.equal(res.status, 503);
+  assert.equal(res.headers.get('content-type')?.includes('text/html'), false);
+
+  // Second callback passes
+  const res2 = await call('/oauth/instagram/deauthorize', callbackEnv, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: 'signed_request=synthetic'
+  });
+  assert.equal(res2.status, 503);
+
+  // Third callback trips meta_callback limit
+  const res3 = await call('/oauth/instagram/deauthorize', callbackEnv, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: 'signed_request=synthetic'
+  });
+  assert.equal(res3.status, 429);
+  assert.equal((await res3.json() as { error: string }).error, 'Rate limit exceeded');
+});
+
+test('staging ingress bounds rate limit memory and evicts FIFO when bucket capacity is reached', () => {
+  resetStagingRateLimits();
+  const now = Date.now();
+  const smallLimit = { health_asset: { windowMs: 60_000, maxRequests: 10 } };
+
+  checkStagingRateLimit('10.0.0.1', 'health_asset', now, smallLimit, 3);
+  checkStagingRateLimit('10.0.0.2', 'health_asset', now, smallLimit, 3);
+  checkStagingRateLimit('10.0.0.3', 'health_asset', now, smallLimit, 3);
+  assert.equal(getStagingRateLimitBucketCount(), 3);
+
+  // Adding 4th IP should evict oldest (10.0.0.1)
+  checkStagingRateLimit('10.0.0.4', 'health_asset', now, smallLimit, 3);
+  assert.equal(getStagingRateLimitBucketCount(), 3);
+
+  // Full bound test: verify bucket count cannot exceed MAX_RATE_LIMIT_BUCKETS
+  resetStagingRateLimits();
+  for (let i = 0; i < MAX_RATE_LIMIT_BUCKETS + 50; i++) {
+    checkStagingRateLimit(`10.1.${Math.floor(i / 256)}.${i % 256}`, 'health_asset', now);
+  }
+  assert.equal(getStagingRateLimitBucketCount(), MAX_RATE_LIMIT_BUCKETS);
+});
+
+test('staging ingress collapses unverified edge clients and prevents X-Forwarded-For rotation bypasses', async () => {
+  resetStagingRateLimits();
+
+  // Test extractClientIp directly
+  const reqWithCf = new Request('https://staging.aiwebc.in/health', {
+    headers: { 'cf-connecting-ip': '203.0.113.195' }
+  });
+  assert.equal(extractClientIp(reqWithCf), '203.0.113.195');
+
+  const reqWithoutCf = new Request('https://staging.aiwebc.in/health', {
+    headers: { 'x-forwarded-for': '198.51.100.1, 198.51.100.2' }
+  });
+  assert.equal(extractClientIp(reqWithoutCf), 'unverified-edge-client');
+
+  const reqWithInvalidCf = new Request('https://staging.aiwebc.in/health', {
+    headers: { 'cf-connecting-ip': 'bad;injection<script>' }
+  });
+  assert.equal(extractClientIp(reqWithInvalidCf), 'invalid-ip');
+
+  // Exhaust limit on unverified-edge-client
+  const unverifiedEnv: Env = {
+    ...base,
+    STAGING_RATE_LIMITS: {
+      health_asset: { windowMs: 10_000, maxRequests: 2 }
+    }
+  };
+  // Request 1 without cf-connecting-ip
+  const r1 = await call('/health', unverifiedEnv, { headers: { 'x-forwarded-for': '1.1.1.1' } });
+  assert.equal(r1.status, 200);
+  // Request 2 without cf-connecting-ip
+  const r2 = await call('/health', unverifiedEnv, { headers: { 'x-forwarded-for': '2.2.2.2' } });
+  assert.equal(r2.status, 200);
+  // Request 3 with different x-forwarded-for still throttled because both map to unverified-edge-client
+  const r3 = await call('/health', unverifiedEnv, { headers: { 'x-forwarded-for': '3.3.3.3' } });
+  assert.equal(r3.status, 429);
+  assert.equal((await r3.json() as { error: string }).error, 'Rate limit exceeded');
+});
+
+test('staging ingress integrates Cloudflare native rate limiter binding if present, failing safe to in-Worker limiter', async () => {
+  resetStagingRateLimits();
+
+  let nativeLimitCalls = 0;
+  const mockLimiter = {
+    async limit(opts: { key: string }) {
+      nativeLimitCalls++;
+      if (opts.key.includes('198.51.100.2')) {
+        return { success: false };
+      }
+      return { success: true };
+    }
+  };
+
+  const nativeEnv: Env = {
+    ...base,
+    RATE_LIMITER: mockLimiter,
+    STAGING_RATE_LIMITS: {
+      health_asset: { windowMs: 10_000, maxRequests: 5 }
+    }
+  };
+
+  // Normal request passes both native and in-Worker limiter
+  const r1 = await call('/health', nativeEnv, { headers: { 'cf-connecting-ip': '198.51.100.1' } });
+  assert.equal(r1.status, 200);
+  assert.equal(nativeLimitCalls, 1);
+
+  // Native limiter rejects
+  const rBlocked = await call('/health', nativeEnv, { headers: { 'cf-connecting-ip': '198.51.100.2' } });
+  assert.equal(rBlocked.status, 429);
+  assert.equal((await rBlocked.json() as { error: string }).error, 'Rate limit exceeded');
+
+  // Native limiter throws error -> fails safe/closed to in-Worker limiter
+  const throwingLimiter = {
+    async limit() {
+      throw new Error('Cloudflare internal RPC error');
+    }
+  };
+  const throwingEnv: Env = {
+    ...base,
+    RATE_LIMITER: throwingLimiter,
+    STAGING_RATE_LIMITS: {
+      health_asset: { windowMs: 10_000, maxRequests: 1 }
+    }
+  };
+  const rFallback1 = await call('/health', throwingEnv, { headers: { 'cf-connecting-ip': '198.51.100.99' } });
+  assert.equal(rFallback1.status, 200);
+  const rFallback2 = await call('/health', throwingEnv, { headers: { 'cf-connecting-ip': '198.51.100.99' } });
+  assert.equal(rFallback2.status, 429);
 });

@@ -1,4 +1,7 @@
 import { HttpError, type Identity } from '@aiwebc/identity';
+import type { StagingEndpointCategory, RateLimitRule, CloudflareRateLimiter } from './staging-ingress.ts';
+
+export * from './staging-ingress.ts';
 
 export interface StagingEnv {
   APP_ENV?: string;
@@ -8,6 +11,8 @@ export interface StagingEnv {
   STAGING_ALLOWED_USER_IDS?: string;
   ALLOW_TEST_IDENTITY?: string;
   ASSETS?: { fetch(request: Request): Promise<Response> };
+  STAGING_RATE_LIMITS?: Partial<Record<StagingEndpointCategory, RateLimitRule>>;
+  RATE_LIMITER?: CloudflareRateLimiter;
 }
 export interface StagingConfig { origin: string; allowedUsers: ReadonlySet<string> }
 

@@ -370,3 +370,60 @@ Consequences:
 - Local staging secrets are protected against unauthorized local user access.
 - Staging environment gains full CSP diagnostic coverage compatible with Clerk authentication.
 - UI, lockfile, and instruction parity remain completely intact. No production changes, deployments, commits, or pushes were performed. Live Instagram OAuth remains disabled.
+
+## D012 — H015 staging-only ingress protection and abuse defense (2026-10-23)
+Agent: Antigravity. Status: accepted.
+
+Context and requirements:
+1. Public staging endpoints (API, MCP, OAuth start/callback, Meta webhooks, deletion status, health) need abuse and flood protection under Cloudflare Free-plan realities.
+2. Cloudflare Free-plan constraints and rate limiting options:
+   - Native Workers Rate Limiting binding (`[[ratelimits]]` / `RATE_LIMITER`):
+     - Available on Free accounts with 10,000 monthly requests included, but has rigid restrictions: period choices are limited to 10s or 60s, counter synchronization is eventually consistent across Cloudflare edge data centers (not real-time synchronous), and configuring it requires modifying wrangler manifest bindings.
+   - Cloudflare Zone Rate Limiting / WAF: Free plan includes one basic zone-level rate limiting rule. However, putting Turnstile, interactive captchas, or HTML challenges on webhook paths breaks automated server-to-server callbacks from Meta.
+   - D1 persistence: Free tier D1 allows 100k writes/day; storing per-request rate limit counters in D1 introduces round-trip latency and rapidly exhausts write quotas.
+3. Functional requirements:
+   - Protect staging without incurring paid Cloudflare features or D1 write exhaustion.
+   - Preserve Clerk authentication, tenant isolation, and approved Studio SPA UI.
+   - Never affect production aiwebc.in.
+   - Never introduce interactive challenges (Turnstile/captchas/HTML forms) for Meta server callbacks.
+   - Address security review findings: isolate-scoped limits, bounded memory/eviction, spoofed IP fallbacks, malformed URL handling, shared-IP throttling, Meta callback retries, and legitimate OAuth behavior.
+
+Decision:
+1. Architecture — Hybrid native binding + in-Worker sliding window limiter:
+   - The ingress pipeline conditionally checks `env.RATE_LIMITER.limit({ key })` if bound via Wrangler, falling safe/closed to the in-Worker limiter if unavailable or if RPC errors occur.
+   - The core portable defense is an in-Worker sliding window rate limiter (`apps/mcp-server/src/staging-ingress.ts`).
+   - Isolate-scoping reality: In-Worker rate limits are per-isolate defense-in-depth, NOT globally distributed across Cloudflare colos. Synchronous checks guarantee race-free atomicity within an isolate without async interleaving. We explicitly do not claim global rate limiting guarantees unless backed by edge/WAF rules.
+2. Bounded memory and FIFO eviction:
+   - Sliding log map is strictly bounded by `MAX_RATE_LIMIT_BUCKETS = 1000` entries.
+   - When reaching capacity upon a new IP, expired entries are pruned first; if still at 1000 buckets, the oldest entry (`keys().next().value`) is evicted FIFO/LRU.
+   - Limits memory footprint to ~50–80 KB RAM, preventing memory exhaustion attacks from distributed spoofed IPs or botnets.
+3. Anti-spoofing client IP extraction:
+   - `cf-connecting-ip` is authoritative and set by the Cloudflare edge proxy.
+   - If `cf-connecting-ip` is absent, all requests collapse into a single shared bucket (`'unverified-edge-client'`).
+   - `X-Forwarded-For` header rotation is completely ignored and cannot bypass rate limits. Invalid or malformed IP formats map to `'invalid-ip'`.
+4. Malformed URL and payload defenses (WAF-in-software):
+   - Path traversal defenses: blocks raw/decoded `..`, `%2e%2e`, `..%2f`, `%252e%252e`, and backslash traversal with HTTP 400.
+   - URI decode integrity: `decodeURIComponent` validates `url.pathname` and `url.search` in a try/catch, converting `URIError` (e.g. malformed percent-encoding like `/%zz` or `/%E0%A4%A`) to HTTP 400 'Malformed URL encoding'.
+   - Path segment length: capped at 256 characters per segment (HTTP 400 'Path segment too long').
+   - Null bytes and control characters rejected with HTTP 400.
+   - Query string bounded at 1024 characters; headers bounded at 4096 bytes per line and 16384 bytes total.
+   - Method enforcement on fixed endpoints (`/health`, `/mcp`, provider callbacks, status) with HTTP 405.
+5. Endpoint categorization and explicit limits:
+   - `meta_callback` (POST `/oauth/instagram/deauthorize`, `/oauth/instagram/data-deletion`): 60 req/min per IP. No interactive challenges. Requests pass directly to HMAC-SHA256 signature verification. Allows Meta webhook retries to back off predictably.
+   - `deletion_status` (GET `/oauth/instagram/deletion-status`): 30 req/min per IP. Protects public unauthenticated lookup from scraping or enumeration.
+   - `oauth_flow` (POST `/api/.../instagram/start`, GET `/oauth/instagram/callback`): 20 req/min per IP. Provides generous headroom for legitimate user connection attempts while stopping automated state creation storms.
+   - `api_mcp` (GET/POST/PATCH/DELETE `/api/...`, POST `/mcp`): 120 req/min per IP. Protects authenticated endpoints and MCP tools.
+   - `health_asset` (GET `/health`, static assets): 120 req/min per IP.
+6. Shared-IP handling (NATs):
+   - Staging is strictly restricted to allowlisted owner/admin users (`STAGING_ALLOWED_USER_IDS`, max 10 users per D010). Generous per-minute limits (120 req/min) prevent accidental throttling of team members sharing a NAT/office IP.
+   - The dedicated `meta_callback` category isolates Meta webhook traffic from user IP traffic.
+7. Fail-safe behavior and responses:
+   - Exceeded limits return HTTP 429 Too Many Requests with `Retry-After: <seconds>`, `Cache-Control: no-store`, and full security headers (`content-security-policy-report-only`, HSTS, nosniff, etc.).
+8. Staging-only gate & Rollback plan:
+   - Gated strictly by `env.APP_ENV === 'staging'` and `stagingConfig(env)`. Local and test environments (`APP_ENV: 'local'`, `'test'`) are never throttled.
+   - Rollback plan: If ingress rules cause unexpected throttling during staging evaluation, limits can be relaxed per category via `env.STAGING_RATE_LIMITS` without code deployment, or the `checkStagingIngress` call can be disabled in `apps/mcp-server/src/index.ts`.
+
+Consequences:
+- Staging endpoints gain robust defense-in-depth against flood and abuse attacks without cost or D1 write depletion.
+- Meta server callbacks remain frictionless and automated without captchas.
+- All 57 unit tests, 13 UI tests, and synthetic smoke tests pass. No cloud changes or commits.

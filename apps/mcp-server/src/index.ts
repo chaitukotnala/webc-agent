@@ -5,7 +5,7 @@ import { handleApiRequest } from './api.ts';
 import { loadInstagramSetup, loadInstagramProviderSetup, type InstagramEnv } from './instagram-config.ts';
 import { handleInstagramCallbackRedirect, handleInstagramProviderRequest, isInstagramProviderPath } from './instagram-routes.ts';
 import { createAuthenticatedHandler, createHandler } from './server.ts';
-import { stagingConfig, authorizeStaging, stagingHeaders, type StagingEnv } from './staging.ts';
+import { stagingConfig, authorizeStaging, stagingHeaders, checkStagingIngress, type StagingEnv } from './staging.ts';
 
 export interface Env extends InstagramEnv, StagingEnv {
   APP_ENV?: string;
@@ -114,6 +114,10 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
 
     const host = request.headers.get('host');
     if (host && host !== url.host) return json({ error: 'Invalid host' }, 403);
+    if (staging) {
+      const ingressResponse = await checkStagingIngress(request, url, env);
+      if (ingressResponse) return ingressResponse;
+    }
     if (instagram.status === 'ready' && url.origin === instagram.runtime.origin &&
         url.pathname === instagram.runtime.callbackPath)
       return handleInstagramCallbackRedirect(request, instagram.runtime, Date.now());
