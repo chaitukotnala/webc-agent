@@ -108,7 +108,10 @@ export async function handleApiRequest(
     }
 
     if (path.length >= 4 && path[3] === 'media') {
-      return await handleMedia(request, url, db, identity, organizationId, path.slice(4), options);
+      return await handleMedia(request, url, db, identity, organizationId, path.slice(4), {
+        ...options,
+        appEnv: env.APP_ENV
+      });
     }
 
     if (path.length === 4 && path[3] === 'drafts' && method === 'GET')

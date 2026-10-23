@@ -3,8 +3,9 @@ import { HttpError, type Identity } from '@aiwebc/identity';
 import { MediaStore, type MediaStorageAdapter } from '@aiwebc/data';
 
 export interface MediaRouteOptions {
-  mediaStorage?: MediaStorageAdapter;
-  now?: () => number;
+  mediaStorage?: MediaStorageAdapter | undefined;
+  now?: (() => number) | undefined;
+  appEnv?: string | undefined;
 }
 
 function json(body: unknown, status = 200): Response {
@@ -20,6 +21,10 @@ export async function handleMedia(
   segments: string[],
   options: MediaRouteOptions = {}
 ): Promise<Response> {
+  const isStaging = options.appEnv === 'staging';
+  const hasDurableStorage = options.mediaStorage?.isDurable === true;
+  const storageAvailable = !isStaging || hasDurableStorage;
+
   const now = options.now ?? Date.now;
   const store = new MediaStore(db, identity, options.mediaStorage, now);
   const method = request.method;
@@ -28,7 +33,14 @@ export async function handleMedia(
   if (segments.length === 0) {
     if (method === 'GET') {
       const assets = await store.listAssets(org);
-      return json({ assets });
+      return json({
+        assets,
+        uploadsEnabled: storageAvailable,
+        storageStatus: storageAvailable ? 'available' : 'unavailable',
+        storageMessage: storageAvailable
+          ? undefined
+          : 'Media uploads are disabled in staging until durable storage (Cloudflare R2) is configured.'
+      });
     }
     throw new HttpError(405, 'Method not allowed');
   }
@@ -36,6 +48,9 @@ export async function handleMedia(
   // POST /api/organizations/:org/media/intent
   if (segments.length === 1 && segments[0] === 'intent') {
     if (method !== 'POST') throw new HttpError(405, 'Method not allowed');
+    if (!storageAvailable) {
+      throw new HttpError(503, 'Media uploads are disabled in staging until durable storage (Cloudflare R2) is configured.');
+    }
     let input: Record<string, unknown> = {};
     try {
       const parsed = await request.json();
@@ -53,6 +68,9 @@ export async function handleMedia(
   // POST /api/organizations/:org/media/upload
   if (segments.length === 1 && segments[0] === 'upload') {
     if (method !== 'POST') throw new HttpError(405, 'Method not allowed');
+    if (!storageAvailable) {
+      throw new HttpError(503, 'Media uploads are disabled in staging until durable storage (Cloudflare R2) is configured.');
+    }
     const intentId = url.searchParams.get('intent') || request.headers.get('x-upload-intent');
     if (!intentId || typeof intentId !== 'string') {
       throw new HttpError(400, 'Missing upload intent parameter');
@@ -75,6 +93,9 @@ export async function handleMedia(
       return json({ asset });
     }
     if (method === 'DELETE') {
+      if (!storageAvailable) {
+        throw new HttpError(503, 'Media mutations are disabled in staging until durable storage (Cloudflare R2) is configured.');
+      }
       const result = await store.deleteAsset(org, assetId);
       return json(result);
     }
@@ -84,6 +105,9 @@ export async function handleMedia(
   if (segments.length === 2 && segments[1] === 'file') {
     const assetId = segments[0]!;
     if (method !== 'GET') throw new HttpError(405, 'Method not allowed');
+    if (!storageAvailable) {
+      throw new HttpError(503, 'Media file streaming is unavailable in staging until durable storage (Cloudflare R2) is configured.');
+    }
     const { bytes } = await store.readAssetBytes(org, assetId);
     return new Response(bytes as unknown as BodyInit, {
       status: 200,

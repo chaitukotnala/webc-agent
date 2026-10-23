@@ -1,20 +1,23 @@
 /**
- * M3-01 Media validation and EXIF metadata stripping.
- * Strictly enforces Meta Instagram photo publishing constraints:
- * - JPEG format only (magic bytes 0xFF 0xD8 0xFF).
- * - Maximum byte size: 8 MB (8,388,608 bytes).
- * - Width: 320 px to 1440 px; Height: 160 px to 1800 px.
- * - Aspect ratio: between 4:5 (0.80) and 1.91:1 (1.91) (with 0.01 rounding tolerance: 0.79 to 1.92).
- * - Maximum pixel count: 1440 x 1800 = 2,592,000 pixels (decompression bomb protection).
- * - Strips EXIF / APP1 location and device metadata without re-encoding.
- * - Rejects active content, polyglots, HTML, SVG, and script tags across full buffer.
+ * M3-01 / H024 Media validation, high-resolution mobile photo ingestion,
+ * and EXIF metadata stripping.
  *
- * NOTE ON DECODABILITY LIMITATION:
- * This validator performs fast, secure structural marker parsing, segment length boundaries,
- * active content scanning, dimension extraction, and metadata stripping. Full entropy-coded
- * Huffman block decoding (IDCT / MCU validation) is not executed in this layer. Images passing
- * these checks satisfy Instagram's structural container constraints, but pixel decodability
- * ultimately relies on provider ingestion.
+ * Enforces two distinct tiers of bounds:
+ * 1. SOURCE INPUT BOUNDS (Safe Ingestion of User Photos):
+ *    - Max upload file size: 2 MB (2,000,000 bytes).
+ *    - Max dimensions: up to 4096 × 4096 px (supports high-res mobile photos including 1872 × 4096).
+ *    - Min dimensions: 320 px width, 160 px height.
+ *    - Max source pixel count: 8,388,608 pixels (decompression bomb protection, capped at 32 MB uncompressed).
+ *    - Any mobile aspect ratio accepted; flags if transformation (crop/pad) is needed.
+ *
+ * 2. INSTAGRAM DERIVATIVE BOUNDS (Publishing Constraints & Storage):
+ *    - JPEG format only (magic bytes 0xFF 0xD8 0xFF).
+ *    - Maximum byte size: 2 MB (2,000,000 bytes).
+ *    - Width: 320 px to 1440 px; Height: 160 px to 1800 px.
+ *    - Aspect ratio: 4:5 (0.80) to 1.91:1 (1.91) (with 0.01 rounding tolerance: 0.79 to 1.92).
+ *    - Maximum derivative pixel count: 1440 × 1800 = 2,592,000 pixels.
+ *    - EXIF / APP1 location and device metadata stripped.
+ *    - Rejects active content, polyglots, HTML, SVG, and script tags across full buffer.
  */
 
 export class MediaValidationError extends Error {
@@ -35,14 +38,49 @@ export interface JpegValidationResult {
   hasExif: boolean;
 }
 
-const MAX_BYTES = 8 * 1024 * 1024; // 8 MB
-const MIN_WIDTH = 320;
-const MAX_WIDTH = 1440;
-const MIN_HEIGHT = 160;
-const MAX_HEIGHT = 1800;
-const MIN_ASPECT_RATIO = 0.79; // 4:5 is 0.80
-const MAX_ASPECT_RATIO = 1.92; // 1.91:1 is 1.91
-const MAX_TOTAL_PIXELS = 1440 * 1800; // 2,592,000 pixels
+export interface SourceJpegValidationResult {
+  width: number;
+  height: number;
+  aspectRatio: number;
+  byteSize: number;
+  mimeType: 'image/jpeg';
+  hasExif: boolean;
+  requiresTransformation: boolean;
+  recommendedMode?: 'crop-to-4:5' | 'fit-with-padding' | 'crop-to-landscape' | undefined;
+}
+
+export interface TransformationGeometry {
+  targetWidth: number;
+  targetHeight: number;
+  targetAspectRatio: number;
+  srcX: number;
+  srcY: number;
+  srcWidth: number;
+  srcHeight: number;
+  dstX: number;
+  dstY: number;
+  dstWidth: number;
+  dstHeight: number;
+}
+
+// 2 MB strict upload limit across client and server
+export const MAX_UPLOAD_BYTES = 2_000_000;
+
+// Source ingestion limits (protecting against decompression bombs and memory exhaustion)
+export const MIN_SOURCE_WIDTH = 320;
+export const MAX_SOURCE_WIDTH = 4096;
+export const MIN_SOURCE_HEIGHT = 160;
+export const MAX_SOURCE_HEIGHT = 4096;
+export const MAX_SOURCE_PIXELS = 8_388_608; // 8,388,608 pixels (comfortably covers 1872 x 4096 = 7,667,712 px)
+
+// Instagram derivative limits (enforced for publishing and D1 storage)
+export const MIN_DERIVATIVE_WIDTH = 320;
+export const MAX_DERIVATIVE_WIDTH = 1440;
+export const MIN_DERIVATIVE_HEIGHT = 160;
+export const MAX_DERIVATIVE_HEIGHT = 1800;
+export const MIN_INSTAGRAM_ASPECT_RATIO = 0.79; // 4:5 is 0.80
+export const MAX_INSTAGRAM_ASPECT_RATIO = 1.92; // 1.91:1 is 1.91
+export const MAX_DERIVATIVE_PIXELS = 1440 * 1800; // 2,592,000 pixels
 
 // Dangerous active-content signatures (polyglot protection)
 const DANGEROUS_PATTERNS = [
@@ -59,15 +97,15 @@ const DANGEROUS_PATTERNS = [
 ];
 
 /**
- * Validates a JPEG file against Instagram constraints and active-content boundaries.
+ * Scans buffer for polyglots and extracts JPEG dimensions and EXIF presence.
  */
-export function validateJpeg(bytes: Uint8Array): JpegValidationResult {
+function parseJpegStructure(bytes: Uint8Array): { width: number; height: number; hasExif: boolean } {
   if (!(bytes instanceof Uint8Array) || bytes.length === 0) {
     throw new MediaValidationError('INVALID_BUFFER', 'Media data must be a non-empty byte buffer');
   }
 
-  if (bytes.length > MAX_BYTES) {
-    throw new MediaValidationError('OVERSIZED', `Image exceeds 8 MB limit (${bytes.length} bytes)`);
+  if (bytes.length > MAX_UPLOAD_BYTES) {
+    throw new MediaValidationError('OVERSIZED', `Image exceeds 2 MB limit (${bytes.length} bytes > ${MAX_UPLOAD_BYTES} bytes)`);
   }
 
   // 1. Verify JPEG SOI (Start Of Image) magic bytes
@@ -96,7 +134,6 @@ export function validateJpeg(bytes: Uint8Array): JpegValidationResult {
   let hasSof = false;
 
   while (offset < bytes.length) {
-    // Search for next marker prefix 0xFF
     if (bytes[offset] !== 0xff) {
       offset++;
       continue;
@@ -136,7 +173,6 @@ export function validateJpeg(bytes: Uint8Array): JpegValidationResult {
       if (hasSof) {
         throw new MediaValidationError('MALFORMED_JPEG', 'Multiple SOF frame headers found in JPEG stream');
       }
-      // Only SOF0 (Baseline DCT 0xC0) and SOF2 (Progressive DCT 0xC2) are supported by Instagram
       if (marker !== 0xc0 && marker !== 0xc2) {
         throw new MediaValidationError('UNSUPPORTED_ENCODING', `Only baseline (SOF0) and progressive (SOF2) JPEGs are supported (marker 0x${marker.toString(16).toUpperCase()})`);
       }
@@ -156,9 +192,8 @@ export function validateJpeg(bytes: Uint8Array): JpegValidationResult {
       hasSof = true;
     }
 
-    // SOS (Start of Scan 0xDA) — image data begins
+    // SOS (Start of Scan 0xDA) — entropy-coded image data begins
     if (marker === 0xda) {
-      // Reached entropy-coded scan data. Verify EOI exists at the end
       break;
     }
 
@@ -169,29 +204,7 @@ export function validateJpeg(bytes: Uint8Array): JpegValidationResult {
     throw new MediaValidationError('MISSING_SOF', 'Could not determine image dimensions from JPEG SOF header');
   }
 
-  // 4. Verify Instagram dimension and aspect ratio constraints
-  const totalPixels = width * height;
-  if (totalPixels > MAX_TOTAL_PIXELS) {
-    throw new MediaValidationError('DECOMPRESSION_BOMB', `Total pixels (${totalPixels}) exceeds safe limit of ${MAX_TOTAL_PIXELS}`);
-  }
-
-  if (width < MIN_WIDTH || width > MAX_WIDTH) {
-    throw new MediaValidationError('INVALID_WIDTH', `Image width (${width}px) must be between ${MIN_WIDTH}px and ${MAX_WIDTH}px`);
-  }
-
-  if (height < MIN_HEIGHT || height > MAX_HEIGHT) {
-    throw new MediaValidationError('INVALID_HEIGHT', `Image height (${height}px) must be between ${MIN_HEIGHT}px and ${MAX_HEIGHT}px`);
-  }
-
-  const aspectRatio = Number((width / height).toFixed(4));
-  if (aspectRatio < MIN_ASPECT_RATIO || aspectRatio > MAX_ASPECT_RATIO) {
-    throw new MediaValidationError(
-      'INVALID_ASPECT_RATIO',
-      `Aspect ratio ${aspectRatio}:1 is outside Instagram's supported 4:5 (0.80) to 1.91:1 range`
-    );
-  }
-
-  // 5. Verify EOI (0xFF 0xD9) marker is present in the final 512 bytes
+  // 4. Verify EOI (0xFF 0xD9) marker is present in the final 512 bytes
   let foundEoi = false;
   const tailStart = Math.max(0, bytes.length - 512);
   for (let i = tailStart; i < bytes.length - 1; i++) {
@@ -204,6 +217,95 @@ export function validateJpeg(bytes: Uint8Array): JpegValidationResult {
     throw new MediaValidationError('MISSING_EOI', 'JPEG image is truncated (missing EOI 0xFFD9 marker)');
   }
 
+  return { width, height, hasExif };
+}
+
+/**
+ * Validates a raw source JPEG file (e.g. from a mobile camera up to 1872 × 4096 px)
+ * before any transformation is applied.
+ * Enforces resource-limited safety bounds against decompression bombs.
+ */
+export function validateSourceJpeg(bytes: Uint8Array): SourceJpegValidationResult {
+  const { width, height, hasExif } = parseJpegStructure(bytes);
+
+  // Decompression bomb protection: bounded to 8,388,608 pixels (approx 32 MB uncompressed bitmap)
+  const totalPixels = width * height;
+  if (totalPixels > MAX_SOURCE_PIXELS) {
+    throw new MediaValidationError(
+      'DECOMPRESSION_BOMB',
+      `Total pixel count (${totalPixels.toLocaleString()}) exceeds safe source limit of ${MAX_SOURCE_PIXELS.toLocaleString()} pixels`
+    );
+  }
+
+  if (width < MIN_SOURCE_WIDTH) {
+    throw new MediaValidationError('INVALID_WIDTH', `Image width (${width}px) is below minimum allowed width of ${MIN_SOURCE_WIDTH}px`);
+  }
+  if (width > MAX_SOURCE_WIDTH) {
+    throw new MediaValidationError('INVALID_WIDTH', `Image width (${width}px) exceeds maximum source width of ${MAX_SOURCE_WIDTH}px`);
+  }
+
+  if (height < MIN_SOURCE_HEIGHT) {
+    throw new MediaValidationError('INVALID_HEIGHT', `Image height (${height}px) is below minimum allowed height of ${MIN_SOURCE_HEIGHT}px`);
+  }
+  if (height > MAX_SOURCE_HEIGHT) {
+    throw new MediaValidationError('INVALID_HEIGHT', `Image height (${height}px) exceeds maximum source height of ${MAX_SOURCE_HEIGHT}px`);
+  }
+
+  const aspectRatio = Number((width / height).toFixed(4));
+  let requiresTransformation = false;
+  let recommendedMode: SourceJpegValidationResult['recommendedMode'];
+
+  if (aspectRatio < MIN_INSTAGRAM_ASPECT_RATIO) {
+    requiresTransformation = true;
+    recommendedMode = 'crop-to-4:5';
+  } else if (aspectRatio > MAX_INSTAGRAM_ASPECT_RATIO) {
+    requiresTransformation = true;
+    recommendedMode = 'crop-to-landscape';
+  } else if (width > MAX_DERIVATIVE_WIDTH || height > MAX_DERIVATIVE_HEIGHT) {
+    requiresTransformation = true;
+  }
+
+  return {
+    width,
+    height,
+    aspectRatio,
+    byteSize: bytes.length,
+    mimeType: 'image/jpeg',
+    hasExif,
+    requiresTransformation,
+    recommendedMode
+  };
+}
+
+/**
+ * Validates a JPEG file against Instagram constraints and active-content boundaries.
+ * Enforces Instagram derivative publishing and storage bounds.
+ */
+export function validateInstagramDerivative(bytes: Uint8Array): JpegValidationResult {
+  const { width, height, hasExif } = parseJpegStructure(bytes);
+
+  // Instagram container bounds
+  const totalPixels = width * height;
+  if (totalPixels > MAX_DERIVATIVE_PIXELS) {
+    throw new MediaValidationError('DECOMPRESSION_BOMB', `Total pixels (${totalPixels}) exceeds safe limit of ${MAX_DERIVATIVE_PIXELS}`);
+  }
+
+  if (width < MIN_DERIVATIVE_WIDTH || width > MAX_DERIVATIVE_WIDTH) {
+    throw new MediaValidationError('INVALID_WIDTH', `Image width (${width}px) must be between ${MIN_DERIVATIVE_WIDTH}px and ${MAX_DERIVATIVE_WIDTH}px`);
+  }
+
+  if (height < MIN_DERIVATIVE_HEIGHT || height > MAX_DERIVATIVE_HEIGHT) {
+    throw new MediaValidationError('INVALID_HEIGHT', `Image height (${height}px) must be between ${MIN_DERIVATIVE_HEIGHT}px and ${MAX_DERIVATIVE_HEIGHT}px`);
+  }
+
+  const aspectRatio = Number((width / height).toFixed(4));
+  if (aspectRatio < MIN_INSTAGRAM_ASPECT_RATIO || aspectRatio > MAX_INSTAGRAM_ASPECT_RATIO) {
+    throw new MediaValidationError(
+      'INVALID_ASPECT_RATIO',
+      `Aspect ratio ${aspectRatio}:1 is outside Instagram's supported 4:5 (0.80) to 1.91:1 range`
+    );
+  }
+
   return {
     width,
     height,
@@ -214,19 +316,127 @@ export function validateJpeg(bytes: Uint8Array): JpegValidationResult {
   };
 }
 
+// Backward-compatible alias for existing callers
+export const validateJpeg = validateInstagramDerivative;
+
+/**
+ * Calculates exact crop and letterbox/pillarbox placement geometry to transform
+ * any supported source image into an Instagram-compliant frame.
+ */
+export function calculateInstagramTransformation(
+  srcWidth: number,
+  srcHeight: number,
+  mode: 'crop-to-4:5' | 'fit-with-padding' | 'crop-to-landscape',
+  align: 'top' | 'center' | 'bottom' = 'center'
+): TransformationGeometry {
+  if (mode === 'crop-to-4:5') {
+    // Target Instagram portrait frame: 1080 x 1350 (ratio 0.80)
+    const targetWidth = 1080;
+    const targetHeight = 1350;
+    const targetRatio = 4 / 5; // 0.80
+    const srcRatio = srcWidth / srcHeight;
+
+    let srcCropW = srcWidth;
+    let srcCropH = srcHeight;
+    let srcX = 0;
+    let srcY = 0;
+
+    if (srcRatio < targetRatio) {
+      // Image is taller than 4:5 (e.g. 1872 x 4096, ratio 0.457)
+      srcCropW = srcWidth;
+      srcCropH = Math.round(srcWidth / targetRatio);
+      if (align === 'top') {
+        srcY = 0;
+      } else if (align === 'bottom') {
+        srcY = Math.max(0, srcHeight - srcCropH);
+      } else {
+        srcY = Math.round((srcHeight - srcCropH) / 2);
+      }
+    } else {
+      // Image is wider than 4:5
+      srcCropH = srcHeight;
+      srcCropW = Math.round(srcHeight * targetRatio);
+      srcX = Math.round((srcWidth - srcCropW) / 2);
+    }
+
+    return {
+      targetWidth,
+      targetHeight,
+      targetAspectRatio: 0.8,
+      srcX,
+      srcY,
+      srcWidth: srcCropW,
+      srcHeight: srcCropH,
+      dstX: 0,
+      dstY: 0,
+      dstWidth: targetWidth,
+      dstHeight: targetHeight
+    };
+  }
+
+  if (mode === 'fit-with-padding') {
+    // Preserves 100% of image inside a 4:5 frame (1080 x 1350) with white padding
+    const targetWidth = 1080;
+    const targetHeight = 1350;
+    const scale = Math.min(targetWidth / srcWidth, targetHeight / srcHeight);
+    const dstWidth = Math.round(srcWidth * scale);
+    const dstHeight = Math.round(srcHeight * scale);
+    const dstX = Math.round((targetWidth - dstWidth) / 2);
+    const dstY = Math.round((targetHeight - dstHeight) / 2);
+
+    return {
+      targetWidth,
+      targetHeight,
+      targetAspectRatio: 0.8,
+      srcX: 0,
+      srcY: 0,
+      srcWidth,
+      srcHeight,
+      dstX,
+      dstY,
+      dstWidth,
+      dstHeight
+    };
+  }
+
+  // crop-to-landscape: 1.91:1 ratio (1080 x 566)
+  const targetWidth = 1080;
+  const targetHeight = 566;
+  const targetRatio = 1080 / 566; // 1.908
+  const srcCropH = Math.min(srcHeight, Math.round(srcWidth / targetRatio));
+  const srcCropW = Math.min(srcWidth, Math.round(srcCropH * targetRatio));
+  const srcX = Math.round((srcWidth - srcCropW) / 2);
+  const srcY = Math.round((srcHeight - srcCropH) / 2);
+
+  return {
+    targetWidth,
+    targetHeight,
+    targetAspectRatio: 1.91,
+    srcX,
+    srcY,
+    srcWidth: srcCropW,
+    srcHeight: srcCropH,
+    dstX: 0,
+    dstY: 0,
+    dstWidth: targetWidth,
+    dstHeight: targetHeight
+  };
+}
+
 /**
  * Strips EXIF (APP1 0xE1), extended metadata (APP2-APP15), and comment (COM 0xFE) segments
  * from a validated JPEG buffer, producing a clean, privacy-preserving publish derivative.
+ * JFIF (APP0 0xE0), DQT, DHT, SOF, SOS, and scan data are strictly preserved.
  */
 export function stripJpegMetadata(bytes: Uint8Array): Uint8Array {
-  // Validate first to ensure valid stream
-  validateJpeg(bytes);
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) {
+    throw new MediaValidationError('INVALID_SIGNATURE', 'Not a valid JPEG');
+  }
 
-  const chunks: Uint8Array[] = [];
-  // Retain SOI
-  chunks.push(bytes.subarray(0, 2));
-
+  const chunks: Uint8Array[] = [new Uint8Array([0xff, 0xd8])];
   let offset = 2;
+  let scanDataStart = -1;
+
   while (offset < bytes.length) {
     if (bytes[offset] !== 0xff) {
       offset++;
@@ -240,66 +450,82 @@ export function stripJpegMetadata(bytes: Uint8Array): Uint8Array {
     if (offset >= bytes.length) break;
 
     const marker = bytes[offset]!;
-    const markerStart = offset - 1; // includes the 0xFF
     offset++;
 
-    // Markers without length
-    if (marker === 0xd8 || (marker >= 0xd0 && marker <= 0xd7) || marker === 0x00) {
-      chunks.push(bytes.subarray(markerStart, offset));
-      continue;
+    if (marker === 0xda) {
+      // SOS (Start of Scan) marker reached
+      if (offset + 1 >= bytes.length) {
+        throw new MediaValidationError('MALFORMED_JPEG', 'Truncated SOS marker');
+      }
+      const sosLength = (bytes[offset]! << 8) | bytes[offset + 1]!;
+      const sosHeaderEnd = offset + sosLength;
+      chunks.push(new Uint8Array([0xff, 0xda]));
+      chunks.push(bytes.subarray(offset, sosHeaderEnd));
+      scanDataStart = sosHeaderEnd;
+      break;
     }
 
     if (marker === 0xd9) {
-      // EOI
-      chunks.push(bytes.subarray(markerStart, offset));
+      chunks.push(new Uint8Array([0xff, 0xd9]));
       break;
     }
 
-    if (offset + 1 >= bytes.length) break;
+    if (marker === 0x00 || (marker >= 0xd0 && marker <= 0xd7)) {
+      continue;
+    }
+
+    if (offset + 1 >= bytes.length) {
+      throw new MediaValidationError('MALFORMED_JPEG', 'Truncated marker segment');
+    }
     const length = (bytes[offset]! << 8) | bytes[offset + 1]!;
-    const segmentEnd = offset + length;
-
-    // Filter out APP1 (EXIF 0xE1), APP2-APP15 (0xE2-0xEF), and COM (0xFE)
-    const isExifOrMetadata = (marker >= 0xe1 && marker <= 0xef) || marker === 0xfe;
-
-    if (!isExifOrMetadata) {
-      chunks.push(bytes.subarray(markerStart, segmentEnd));
+    if (length < 2 || offset + length > bytes.length) {
+      throw new MediaValidationError('MALFORMED_JPEG', 'Invalid segment length');
     }
 
-    if (marker === 0xda) {
-      // SOS: rest of stream is scan data up to EOI
-      const scanData = bytes.subarray(segmentEnd);
-      let eoiOffset = -1;
-      // Search from the end backwards for the last 0xFF 0xD9 marker
-      for (let i = scanData.length - 2; i >= 0; i--) {
-        if (scanData[i] === 0xff && scanData[i + 1] === 0xd9) {
-          eoiOffset = i + 2;
-          break;
-        }
-      }
-      chunks.push(eoiOffset > 0 ? scanData.subarray(0, eoiOffset) : scanData);
-      break;
+    const isExif = marker === 0xe1;
+    const isOtherApp = marker >= 0xe2 && marker <= 0xef;
+    const isComment = marker === 0xfe;
+
+    if (!isExif && !isOtherApp && !isComment) {
+      chunks.push(new Uint8Array([0xff, marker]));
+      chunks.push(bytes.subarray(offset, offset + length));
     }
 
-    offset = segmentEnd;
+    offset += length;
   }
 
-  // Concatenate chunks
-  const totalLength = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
-  const result = new Uint8Array(totalLength);
-  let pos = 0;
+  if (scanDataStart !== -1) {
+    let eoiIndex = -1;
+    for (let i = bytes.length - 2; i >= scanDataStart; i--) {
+      if (bytes[i] === 0xff && bytes[i + 1] === 0xd9) {
+        eoiIndex = i;
+        break;
+      }
+    }
+    if (eoiIndex === -1) {
+      throw new MediaValidationError('MISSING_EOI', 'Scan data missing terminal EOI marker');
+    }
+    chunks.push(bytes.subarray(scanDataStart, eoiIndex + 2));
+  }
+
+  let totalSize = 0;
+  for (const chunk of chunks) totalSize += chunk.length;
+
+  const result = new Uint8Array(totalSize);
+  let writeOffset = 0;
   for (const chunk of chunks) {
-    result.set(chunk, pos);
-    pos += chunk.length;
+    result.set(chunk, writeOffset);
+    writeOffset += chunk.length;
   }
 
   return result;
 }
 
 /**
- * Computes deterministic SHA-256 hash of media bytes.
+ * Computes deterministic SHA-256 hash over stripped JPEG bytes for integrity and audit.
  */
 export async function computeMediaHash(bytes: Uint8Array): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', bytes as unknown as ArrayBuffer);
-  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+  const hashBuffer = await crypto.subtle.digest('SHA-256', bytes as unknown as ArrayBuffer);
+  const hashArray = Array.from(new Uint8Array(hashBuffer));
+  return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
 }

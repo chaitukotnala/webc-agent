@@ -2,8 +2,18 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
-import { Store, MediaStore, MemoryMediaStorageAdapter } from '@aiwebc/data';
-import { validateJpeg, stripJpegMetadata, computeMediaHash, MediaValidationError } from '@aiwebc/security';
+import { Store, MediaStore, MemoryMediaStorageAdapter, type MediaStorageAdapter } from '@aiwebc/data';
+import {
+  validateJpeg,
+  validateSourceJpeg,
+  validateInstagramDerivative,
+  calculateInstagramTransformation,
+  stripJpegMetadata,
+  computeMediaHash,
+  MediaValidationError,
+  MAX_UPLOAD_BYTES,
+  MAX_SOURCE_PIXELS
+} from '@aiwebc/security';
 import { handleApiRequest } from '../apps/mcp-server/src/api.ts';
 
 // Helper to construct a synthetic JPEG buffer
@@ -172,6 +182,100 @@ test('Media validation: strips EXIF APP1 metadata and produces valid privacy-saf
   assert.equal(typeof hash, 'string');
   assert.equal(hash.length, 64);
   assert.match(hash, /^[0-9a-f]{64}$/);
+});
+
+test('H024 High-resolution mobile photo ingestion: accepts 1872x4096, enforces 8.4MP decompression limits, and computes exact transformation geometry', async () => {
+  // 1. High-resolution mobile photo (1872 x 4096 px = 7,667,712 px, aspect ratio ~0.457)
+  const mobilePhoto = makeSyntheticJpeg(1872, 4096);
+  assert.ok(mobilePhoto.length <= MAX_UPLOAD_BYTES, 'Mobile photo fits in 2 MB upload limit');
+
+  const sourceValidation = validateSourceJpeg(mobilePhoto);
+  assert.equal(sourceValidation.width, 1872);
+  assert.equal(sourceValidation.height, 4096);
+  assert.equal(sourceValidation.aspectRatio, 0.457);
+  assert.equal(sourceValidation.requiresTransformation, true);
+  assert.equal(sourceValidation.recommendedMode, 'crop-to-4:5');
+
+  // 2. Decompression-bomb protection: rejects images exceeding 8,388,608 pixels (e.g. 4000 x 3000 = 12 MP)
+  const decompressionBomb = makeSyntheticJpeg(4000, 3000);
+  assert.throws(
+    () => validateSourceJpeg(decompressionBomb),
+    (err: MediaValidationError) => err.code === 'DECOMPRESSION_BOMB'
+  );
+
+  // 3. Dimension boundaries on source input
+  const tooWide = makeSyntheticJpeg(5000, 1000);
+  assert.throws(
+    () => validateSourceJpeg(tooWide),
+    (err: MediaValidationError) => err.code === 'INVALID_WIDTH'
+  );
+
+  const tooTall = makeSyntheticJpeg(1000, 5000);
+  assert.throws(
+    () => validateSourceJpeg(tooTall),
+    (err: MediaValidationError) => err.code === 'INVALID_HEIGHT'
+  );
+
+  // 4. File byte size limit: exactly 2,000,000 bytes passes, 2,000,001 bytes rejected
+  const baseImg = makeSyntheticJpeg(1872, 4096);
+  const padTo2Mb = 2_000_000 - baseImg.length;
+  const exact2Mb = makeSyntheticJpeg(1872, 4096, { extraBytes: padTo2Mb });
+  assert.equal(exact2Mb.length, 2_000_000);
+  const vExact = validateSourceJpeg(exact2Mb);
+  assert.equal(vExact.byteSize, 2_000_000);
+
+  const over2Mb = makeSyntheticJpeg(1872, 4096, { extraBytes: padTo2Mb + 1 });
+  assert.equal(over2Mb.length, 2_000_001);
+  assert.throws(
+    () => validateSourceJpeg(over2Mb),
+    (err: MediaValidationError) => err.code === 'OVERSIZED'
+  );
+
+  // 5. Transformation geometry: Crop to 4:5 Portrait
+  const cropGeometry = calculateInstagramTransformation(1872, 4096, 'crop-to-4:5', 'center');
+  assert.equal(cropGeometry.targetWidth, 1080);
+  assert.equal(cropGeometry.targetHeight, 1350);
+  assert.equal(cropGeometry.targetAspectRatio, 0.8);
+  assert.equal(cropGeometry.srcWidth, 1872);
+  assert.equal(cropGeometry.srcHeight, 2340);
+  assert.equal(cropGeometry.srcY, 878); // centered vertical crop
+  assert.equal(cropGeometry.srcX, 0);
+
+  // Top alignment
+  const cropTop = calculateInstagramTransformation(1872, 4096, 'crop-to-4:5', 'top');
+  assert.equal(cropTop.srcY, 0);
+
+  // Bottom alignment
+  const cropBottom = calculateInstagramTransformation(1872, 4096, 'crop-to-4:5', 'bottom');
+  assert.equal(cropBottom.srcY, 4096 - 2340);
+
+  // 6. Transformation geometry: Fit with padding (Full photo, no crop)
+  const padGeometry = calculateInstagramTransformation(1872, 4096, 'fit-with-padding');
+  assert.equal(padGeometry.targetWidth, 1080);
+  assert.equal(padGeometry.targetHeight, 1350);
+  assert.equal(padGeometry.srcWidth, 1872);
+  assert.equal(padGeometry.srcHeight, 4096);
+  assert.equal(padGeometry.dstHeight, 1350);
+  assert.equal(padGeometry.dstWidth, 617);
+  assert.equal(padGeometry.dstX, 232); // centered horizontal padding (463 / 2 rounded)
+  assert.equal(padGeometry.dstY, 0);
+
+  // 7. Approved derivatives satisfy Instagram container & D1 constraints
+  const cropDerivative = makeSyntheticJpeg(1080, 1350);
+  const vCrop = validateInstagramDerivative(cropDerivative);
+  assert.equal(vCrop.width, 1080);
+  assert.equal(vCrop.height, 1350);
+  assert.equal(vCrop.aspectRatio, 0.8);
+
+  const padDerivative = makeSyntheticJpeg(1080, 1350, { extraBytes: 100 });
+  const vPad = validateInstagramDerivative(padDerivative);
+  assert.equal(vPad.width, 1080);
+  assert.equal(vPad.height, 1350);
+
+  // 8. Immutable hash: changing transformation mode (crop vs pad) invalidates approval binding
+  const hashCrop = await computeMediaHash(cropDerivative);
+  const hashPad = await computeMediaHash(padDerivative);
+  assert.notEqual(hashCrop, hashPad, 'Transformation change produces distinct immutable hash, invalidating prior approvals');
 });
 
 async function setupD1() {
@@ -548,6 +652,69 @@ test('Database migration 0008: additive migration cleanly applies over 0001-0007
     assert.equal(intent?.id, 'int_1');
   } finally {
     await mf.dispose();
+  }
+});
+
+test('Media staging gate: fails closed on intent, upload, and mutation when durable storage is unavailable', async () => {
+  const ctx = await setupD1();
+  try {
+    const stagingEnv = { DB: ctx.db, APP_ENV: 'staging' };
+    const localEnv = { DB: ctx.db, APP_ENV: 'local' };
+
+    // 1. In staging with ephemeral (in-memory) storage, GET /media reports uploads disabled
+    const getReq = new Request(`http://127.0.0.1:8788/api/organizations/${ctx.org}/media`, { method: 'GET' });
+    const getRes = await handleApiRequest(getReq, stagingEnv, ctx.ownerIdentity, { mediaStorage: ctx.storage });
+    assert.equal(getRes.status, 200);
+    const getJson = await getRes.json() as any;
+    assert.equal(getJson.uploadsEnabled, false);
+    assert.equal(getJson.storageStatus, 'unavailable');
+    assert.ok(getJson.storageMessage.includes('disabled in staging'));
+
+    // 2. In staging, intent creation fails closed with 503
+    const intentReq = new Request(`http://127.0.0.1:8788/api/organizations/${ctx.org}/media/intent`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ maxBytes: 1024 })
+    });
+    const intentRes = await handleApiRequest(intentReq, stagingEnv, ctx.ownerIdentity, { mediaStorage: ctx.storage });
+    assert.equal(intentRes.status, 503);
+    const intentErr = await intentRes.json() as any;
+    assert.ok(intentErr.error.includes('disabled in staging'));
+
+    // 3. In staging, binary upload fails closed with 503
+    const uploadReq = new Request(`http://127.0.0.1:8788/api/organizations/${ctx.org}/media/upload?intent=fake-intent`, {
+      method: 'POST',
+      headers: { 'content-type': 'image/jpeg' },
+      body: new Uint8Array([0xff, 0xd8, 0xff, 0xd9])
+    });
+    const uploadRes = await handleApiRequest(uploadReq, stagingEnv, ctx.ownerIdentity, { mediaStorage: ctx.storage });
+    assert.equal(uploadRes.status, 503);
+
+    // 4. In staging, deletion fails closed with 503
+    const delReq = new Request(`http://127.0.0.1:8788/api/organizations/${ctx.org}/media/fake-id`, {
+      method: 'DELETE',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({})
+    });
+    const delRes = await handleApiRequest(delReq, stagingEnv, ctx.ownerIdentity, { mediaStorage: ctx.storage });
+    assert.equal(delRes.status, 503);
+
+    // 5. In staging with a mock durable storage adapter (isDurable: true), intent succeeds
+    const durableStorage: MediaStorageAdapter = Object.assign(new MemoryMediaStorageAdapter(), { isDurable: true });
+    const durableIntentRes = await handleApiRequest(intentReq.clone(), stagingEnv, ctx.ownerIdentity, { mediaStorage: durableStorage });
+    assert.equal(durableIntentRes.status, 201);
+
+    // 6. In local mode (APP_ENV: 'local'), in-memory storage is allowed for iteration
+    const localGetRes = await handleApiRequest(getReq.clone(), localEnv, ctx.ownerIdentity, { mediaStorage: ctx.storage });
+    assert.equal(localGetRes.status, 200);
+    const localJson = await localGetRes.json() as any;
+    assert.equal(localJson.uploadsEnabled, true);
+    assert.equal(localJson.storageStatus, 'available');
+
+    const localIntentRes = await handleApiRequest(intentReq.clone(), localEnv, ctx.ownerIdentity, { mediaStorage: ctx.storage });
+    assert.equal(localIntentRes.status, 201);
+  } finally {
+    await ctx.mf.dispose();
   }
 });
 

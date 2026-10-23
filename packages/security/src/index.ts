@@ -58,4 +58,18 @@ export { createInstagramBrowserProof, readInstagramBrowserProof, clearInstagramB
   readInstagramCallbackResult, INSTAGRAM_RESULT_TTL_SECONDS, type InstagramCallback } from './instagram-callback.ts';
 export { verifyMetaSignedRequest, importMetaSignedRequestKey, hashInstagramUserId, META_SIGNED_REQUEST_MAX_AGE_MS,
   META_SIGNED_REQUEST_MAX_SKEW_MS, META_SIGNED_REQUEST_MAX_LENGTH, type MetaSignedRequest } from './meta-signed-request.ts';
-export { MediaValidationError, validateJpeg, stripJpegMetadata, computeMediaHash, type JpegValidationResult } from './media-validation.ts';
+export {
+  MediaValidationError,
+  validateJpeg,
+  validateSourceJpeg,
+  validateInstagramDerivative,
+  calculateInstagramTransformation,
+  stripJpegMetadata,
+  computeMediaHash,
+  MAX_UPLOAD_BYTES,
+  MAX_SOURCE_PIXELS,
+  MAX_DERIVATIVE_PIXELS,
+  type JpegValidationResult,
+  type SourceJpegValidationResult,
+  type TransformationGeometry
+} from './media-validation.ts';

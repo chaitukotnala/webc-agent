@@ -40,9 +40,11 @@ export interface MediaStorageAdapter {
   read(key: string): Promise<Uint8Array | null>;
   delete(key: string): Promise<boolean>;
   exists(key: string): Promise<boolean>;
+  readonly isDurable?: boolean;
 }
 
 export class MemoryMediaStorageAdapter implements MediaStorageAdapter {
+  readonly isDurable = false;
   readonly #store = new Map<string, Uint8Array>();
   async write(key: string, data: Uint8Array): Promise<void> { this.#store.set(key, data); }
   async read(key: string): Promise<Uint8Array | null> { return this.#store.get(key) ?? null; }

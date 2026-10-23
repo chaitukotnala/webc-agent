@@ -1,6 +1,6 @@
 # Task tracker
 
-Checkpoint: H023 — 2026-10-24 (Asia/Calcutta)
+Checkpoint: H024 — 2026-10-24 (Asia/Calcutta)
 Maintainer: Antigravity; shared with GitHub Copilot and Codex. Status is scoped to each acceptance criterion.
 
 | ID | Task | Status | Dependencies / acceptance / evidence |
@@ -8,7 +8,7 @@ Maintainer: Antigravity; shared with GitHub Copilot and Codex. Status is scoped 
 | M3-BRIEF | Prepare comprehensive M3 implementation brief for Astra | DONE | H021 Codex: docs/M3_IMPLEMENTATION_BRIEF.md delivered; M2/code findings, dated official-index/Meta collection checks, constraints/uncertainties, AI/media/approval/jobs/scheduling, security, budgets, lifecycle, phased acceptance. npm run check PASS 61/61 plus boundaries/typecheck/local builds; whitespace PASS. Documentation only; no live verification or deployment. |
 | M3-00 | Review M3 contracts and baseline | IN_PROGRESS | Astra reviews docs/M3_IMPLEMENTATION_BRIEF.md; agrees capability/grant verification, schema, approvals and job contracts; preserves connected account and local-only gates. |
 | M3-FOUNDATION | Local mock photo approval/job foundation | DONE | H022 Codex & Antigravity: additive migration 0007_m3_mock_jobs.sql, M3MockStore, exact SHA-256 preview binding, atomic deduplicated enqueue, simulated dispatch, owner gating, 10-job rolling daily limit, zero credential access, and responsive rehearsal UI panel. tests/m3-mock.test.ts PASS 7/7; scripts/ui-test.mjs PASS 16/16; npm run check PASS 68/68; smoke and staging dry-run PASS. Synthetic only; no live egress. |
-| M3-01 | Media foundation (quarantine, upload intents, JPEG validation, EXIF stripping, storage adapter, library UI, reference-aware deletion) | DONE | H023 Antigravity: migration 0008_m3_media_foundation.sql, MediaStore, validateJpeg, stripJpegMetadata, computeMediaHash, bounded binary upload route (/media/upload up to 8MB), MediaLibrary UI panel with zero-overflow responsive grid and non-native confirmation delete. Concurrency race protection, full-buffer polyglot scanning, SOF encoding guards, clean EOI truncation, and storage-restart diagnosis verified. tests/media.test.ts PASS 10/10; scripts/ui-test.mjs PASS 17/17; npm run check PASS 78/78; smoke and staging dry-run PASS. Synthetic local only; zero cloud storage/egress. |
+| M3-01 | Media foundation (quarantine, upload intents, JPEG validation, EXIF stripping, storage adapter, library UI, reference-aware deletion, high-res mobile ingestion) | DONE | H023/H024 Antigravity: migration 0008_m3_media_foundation.sql, MediaStore, validateJpeg, validateSourceJpeg, validateInstagramDerivative, calculateInstagramTransformation, stripJpegMetadata, computeMediaHash. 2 MB upload byte limit, 8.4 MP source decompression limit (supports 1872x4096 px), non-silent transformation preview dialog with crop-to-4:5 and fit-with-padding options. Fail-closed staging gate for ephemeral storage, responsive mobile layouts (320–1440px), immutable SHA-256 hashes, single-use intent concurrency. tests/media.test.ts PASS 12/12; scripts/ui-test.mjs PASS 17/17; npm run check PASS 80/80; smoke and staging dry-run PASS. Synthetic local only; zero cloud storage/egress. |
 | M3-02..07 | Implement and verify the remaining local M3 phases | NOT_STARTED | Next planned slice is M3-02 (AI drafting). Individual dependencies and acceptance criteria are in docs/M3_IMPLEMENTATION_BRIEF.md. |
 | M3-LIVE | Separately approved publishing activation | BLOCKED | Requires explicit owner approval after M3 local review, current Meta/dashboard evidence, verified grants, approved retrieval hosting and exact real test actions. No cloud work or real publishing authorized by H021. |
 | M2-505 | Implement mobile responsive UI for Instagram connection card and studio controls | DONE | H020 Antigravity: HEAD 4230d0b. Restructured connection card into `.connection-header` and `.connection-actions`. Verified viewports 320px, 375px, 390px, and 430px in both dark and light modes. Zero horizontal overflow (`scrollWidth <= innerWidth`), zero element overlaps (mark, copy, status pill, actions), and accessible button touch targets (42px height). Playwright regression suite added to `scripts/ui-test.mjs` (PASS 15/15); `npm run check` PASS 61/61; smoke PASS; staging prepare PASS. Local changes ready for combined deployment. |
@@ -176,3 +176,15 @@ Maintainer: Antigravity; shared with GitHub Copilot and Codex. Status is scoped 
   simulated dispatch. Enforced strict owner-only role gating, daily rolling budget limit (10 jobs), zero
   fetch calls, and zero access to real Instagram credentials. Added .m3-rehearsal responsive CSS (zero overflow
   on 320px–1440px). npm run check PASS 68/68; UI PASS 16/16; synthetic smoke PASS. All changes uncommitted.
+
+- H023 (Antigravity, 2026-10-24): M3-01 Media Foundation completed and audited. Committed in 41a8963.
+  Additive D1 migration 0008_m3_media_foundation.sql, MediaStore, validateJpeg, stripJpegMetadata, computeMediaHash,
+  dedicated bounded binary upload route (/media/upload up to 8MB), and responsive MediaLibrary UI.
+  npm run check PASS 78/78, UI PASS 17/17, smoke PASS, dry-run PASS.
+
+- H024 (Antigravity, 2026-10-24): Staging media deployment readiness per D022. Added fail-closed staging feature
+  gate in apps/mcp-server/src/media-routes.ts blocking upload intents, uploads, and mutations with HTTP 503 when
+  running in staging without durable storage (Cloudflare R2). Wired MediaLibrary UI to disable upload button and display
+  explicit warning banner. Verified M3 simulation endpoints (/m3/*) remain 403 in staging and UI is omitted. Prepared
+  additive remote D1 migration and backup plan for 0007-0008. npm run check PASS 79/79, UI PASS 17/17, smoke PASS,
+  staging prepare PASS, staging rehearsal migrations PASS. Local changes uncommitted. Ready for owner deployment review.

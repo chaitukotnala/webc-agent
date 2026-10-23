@@ -714,3 +714,80 @@ Decision:
 Consequences:
 - Complete, privacy-preserving, and tenant-isolated media foundation ready for integration with draft composing and photo publishing simulation.
 - Zero external calls to Meta, zero credential decryption, zero cloud resource provisioning.
+
+## D022 — H024 Staging Media Fail-Closed Gate & Storage Readiness (2026-10-24)
+Agent: Antigravity. Status: accepted.
+
+Context:
+- In H023, media storage was implemented using an in-memory storage adapter (`MemoryMediaStorageAdapter`).
+- In Cloudflare Workers, in-memory state is ephemeral and bound to individual isolates; it does not persist across isolate recycles or across edge locations.
+- Remote staging has not yet been provisioned with durable cloud storage (Cloudflare R2), and R2 bucket creation requires owner approval.
+- Remote staging D1 has two pending migrations (`0007_m3_mock_jobs.sql` and `0008_m3_media_foundation.sql`).
+- Deploying H023 to staging without guards would allow users to upload images that vanish on isolate recycle, while D1 retains orphan metadata records.
+
+Decision:
+1. Fail-closed storage gate (`apps/mcp-server/src/media-routes.ts`, `api.ts`, `packages/data/src/media-store.ts`):
+   - Add `isDurable?: boolean` to `MediaStorageAdapter` interface; `MemoryMediaStorageAdapter` explicitly declares `readonly isDurable = false`.
+   - In `media-routes.ts`, check `options.appEnv === 'staging' && options.mediaStorage?.isDurable !== true`. When durable storage is unavailable in staging:
+     - `GET /media`: returns asset list with `uploadsEnabled: false`, `storageStatus: 'unavailable'`, and explicit message that media upload is disabled until Cloudflare R2 is provisioned.
+     - `POST /media/intent`: fails closed with HTTP 503.
+     - `POST /media/upload`: fails closed with HTTP 503.
+     - `DELETE /media/:id`: fails closed with HTTP 503.
+     - `GET /media/:id/file`: fails closed with HTTP 503.
+   - In local and test modes (`APP_ENV === 'local' | 'test'`), in-memory storage remains enabled for developer iteration and automated testing.
+2. Media Library UI staging awareness (`apps/web/src/MediaLibrary.tsx`):
+   - Consumes `uploadsEnabled` and `storageMessage`.
+   - When uploads are disabled in staging, the "Upload photo" button is disabled (displaying "Uploads unavailable"), a clear warning notice is displayed, and the empty library panel clearly states that uploads are temporarily disabled.
+3. M3 simulation endpoint isolation:
+   - Verified that `/api/organizations/:org/m3/*` is strictly guarded by `['local', 'test'].includes(env.APP_ENV)` and loopback hostnames (`127.0.0.1` / `localhost`). In staging, calls to `/m3/*` return HTTP 403 Forbidden.
+   - The `<M3Simulation />` UI component is strictly gated to `['localhost', '127.0.0.1'].includes(window.location.hostname)` and is never rendered in staging.
+4. Remote D1 migration plan:
+   - Both migrations `0007` and `0008` are purely additive. Neither drops, alters, or truncates any existing table.
+   - Remote migrations require pre-migration D1 backup, verification of existing `instagram_credentials` and memberships, and post-migration schema validation.
+
+Consequences:
+- Staging environment is fail-safe: it will never accept temporary in-memory uploads that pretend to be durable.
+- Zero risk of data corruption or orphan records in remote D1.
+- Existing Instagram connection, profile display, Clerk auth, and mobile layout are 100% preserved.
+- All 79 automated tests, 17 UI checks, synthetic smoke, and staging dry-run pass cleanly.
+
+## D023 — Support High-Resolution Mobile Photo Ingestion & Safe Transformation (2026-10-24)
+Agent: Antigravity. Status: accepted.
+
+Context:
+- Mobile devices frequently produce photos exceeding Instagram feed dimensions and aspect ratios (e.g. $1872 \times 4096$ px $\approx 7.67$ MP, aspect ratio $0.46:1$, compressed to $< 2$ MB).
+- The initial H023 media foundation rejected these images because it conflated Instagram derivative constraints (1440 × 1800 px, 2,592,000 pixels) with safe source ingestion limits.
+- Requirements mandate: (1) safe ingestion of mobile JPEG photos including $1872 \times 4096$ when $\le 2$ MB; (2) bounded image-decoding limits based on dimensions, pixel counts, and memory use without removing decompression-bomb protection; (3) crop-to-4:5 and fit-with-padding options without silent cropping; (4) visual preview and user confirmation before storing approved derivatives; (5) EXIF stripping, 2 MB derivative enforcement, immutable hashes, and tenant isolation.
+
+Decision:
+1. Dual-Tier Validation Pipeline (`packages/security/src/media-validation.ts`):
+   - Tier 1: Source Ingestion (`validateSourceJpeg`):
+     - Upload file size limit: strictly $\le 2,000,000$ bytes (2 MB).
+     - Decompression-bomb protection: bounded to $8,388,608$ pixels (8.4 MP, approx 32 MB uncompressed in memory). This safely accommodates $1872 \times 4096 = 7,667,712$ pixels while strictly preventing true decompression bombs.
+     - Dimension bounds: width 320–4096 px, height 160–4096 px.
+     - Structure: verifies JPEG SOI/EOI, scans entire buffer for polyglots and active content, detects if aspect ratio requires transformation.
+   - Tier 2: Instagram Derivative (`validateInstagramDerivative` / `validateJpeg`):
+     - Output size: $\le 2,000,000$ bytes.
+     - Width: 320–1440 px, Height: 160–1800 px.
+     - Aspect ratio: 4:5 (0.80) to 1.91:1 (1.91) (with 0.01 tolerance: 0.79 to 1.92).
+     - Total pixels: $\le 2,592,000$ (1440 × 1800).
+     - Strip EXIF/GPS/device metadata and ensure terminal EOI marker.
+2. Explicit Non-Silent Transformation with Visual Preview (`apps/web/src/MediaLibrary.tsx`):
+   - When an image has an unsupported portrait ratio ($< 0.79$, e.g. $1872 \times 4096$ with ratio $0.46$):
+     - The UI opens an interactive Transformation & Visual Preview Dialog (`.transform-dialog`).
+     - Offers two clear options:
+       - **Option 1: Crop to 4:5 (Portrait)** with alignment controls (Top, Center, Bottom).
+       - **Option 2: Fit with padding (No Crop)** with clean white padding on sides.
+     - Renders live canvas visual preview of the exact derivative before uploading.
+     - Requires user to click "Approve & Upload Derivative" (never crops silently).
+   - Generates compliant JPEG derivative ($1080 \times 1350$ px, $\le 2$ MB, EXIF stripped).
+3. Mathematical Transformation Engine (`calculateInstagramTransformation`):
+   - Computes exact source crop rectangle (`srcX`, `srcY`, `srcWidth`, `srcHeight`) and destination draw rectangle (`dstX`, `dstY`, `dstWidth`, `dstHeight`) for consistent, reproducible transformations.
+4. Security & Cryptographic Integrity:
+   - Derivative changes produce distinct immutable SHA-256 hashes, invalidating prior approval bindings.
+   - Single-use upload intents, role gating, tenant isolation, reference-safe deletion, and fail-closed staging gate remain preserved.
+
+Consequences:
+- High-resolution mobile photos (like $1872 \times 4096$) are safely accepted and transformed with user oversight.
+- True decompression bombs (> 8.4 MP or > 4096 px) are strictly blocked.
+- 80/80 tests pass, 17/17 UI checks pass, synthetic smoke passes, boundaries and typecheck clean.
