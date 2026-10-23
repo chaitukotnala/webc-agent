@@ -459,3 +459,52 @@ Consequences:
 - Operators gain immediate visibility into provider HTTP statuses and OAuth exception codes in `wrangler tail` without compromising security.
 - Client responses remain strictly generic (`502 Bad Gateway {"error":"Instagram connection failed"}` with `Cache-Control: no-store`).
 - Full test suite passes: 58/58 tests, 13/13 UI tests, synthetic smoke, and staging builds pass cleanly. Zero secrets exposed.
+
+## D014 — Correct Instagram code-exchange encoding and stage-safe diagnostics (H017, 2026-10-23)
+Agent: GitHub Copilot. Status: local synthetic fix; live staging confirmation pending.
+
+Context:
+- The owner reported that a fresh Instagram authorization still receives 502 after H016 was deployed.
+- The H016 source and tests changed the authorization-code POST from `FormData` to
+  `application/x-www-form-urlencoded`.
+- Current official Meta Business Login documentation contradicts that change: Step 2 shows `curl -F`
+  fields for `POST https://api.instagram.com/oauth/access_token`, and its success example is
+  `{ "data": [{ "access_token": "...", "user_id": "...", "permissions": "..." }] }`.
+  The Get Started guide documents `/me` as a `data` array containing `user_id` and `username`.
+  The long-lived and refresh endpoints are documented as flat objects with `access_token`,
+  `token_type`, and `expires_in`, which the adapter already accepts.
+- No deployed Worker logs or live provider response were accessed in H017. Therefore the source-level
+  request-format incompatibility is confirmed, and a Meta rejection at code exchange is reproducible,
+  but the exact remote 502 event is not independently proven to have been caused solely by it.
+
+Decision:
+- Restore `FormData` for the authorization-code POST and allow Fetch to generate the multipart boundary.
+- Retain the existing fixed requested scope and compatibility with a missing `permissions` property;
+  when Meta supplies a permission list, continue to reject a list that lacks
+  `instagram_business_basic`.
+- Parse both the documented `data` array and the prior direct-object profile response. Keep account IDs
+  as validated digit strings; reject unsafe numeric profile IDs rather than silently accepting rounded
+  values.
+- Label provider diagnostics with a fixed operation enum. For HTTP errors, log only status, a validated
+  error type, and integer code/subcode; never log response text, token/code/cookie values, or URLs.
+  OAuth completion logs only a fixed stage/category. Keep the browser-facing 502 generic.
+- Preserve single-use state/browser binding, the long-lived exchange-before-storage flow, and
+  tenant/connection-bound credential encryption. A failed exchange creates no credential and consumes
+  the authorization attempt; the user must begin a new flow.
+
+Verification:
+- Regression transport rejects non-multipart exchange requests and accepts the official response shape.
+- End-to-end synthetic Worker test checks safe stage diagnostics on provider HTTP 400, state replay
+  rejection, long-lived exchange, and ciphertext-only D1 persistence.
+- Focused Instagram/staging tests PASS 29/29; `npm run check` PASS 58/58 with typecheck and builds;
+  `node scripts/ui-test.mjs` PASS 13/13; `node scripts/smoke-synthetic.mjs` PASS;
+  `npm run staging:prepare` PASS (dry-run only); `git diff --check` PASS.
+
+Sources rechecked 2026-10-23:
+- https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login/business-login
+- https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login/get-started
+
+Consequence: a staging retest must occur only after the owner separately approves a staging deployment.
+H016's previous claim that URL-encoded form was the official request format is superseded. Do not use
+`wrangler tail` during a real OAuth flow; only review safe console diagnostics in the approved staging
+log view with request-body, full-URL, and header logging disabled. Provider callbacks remain disabled.

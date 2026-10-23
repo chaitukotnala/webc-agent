@@ -8,6 +8,22 @@ import type { InstagramReadAdapter, InstagramProfile } from '@aiwebc/integration
 export const INSTAGRAM_EXPIRY_MARGIN_MS = 10 * 60_000;
 const expiryFrom = (received: number, expiresIn: number) => received + expiresIn * 1000 - INSTAGRAM_EXPIRY_MARGIN_MS;
 
+export type InstagramCompletionStage =
+  | 'authorization_code_exchange'
+  | 'provider_user_id_validation'
+  | 'long_lived_token_exchange'
+  | 'credential_encryption'
+  | 'credential_storage';
+
+export class InstagramCompletionFailure extends Error {
+  readonly stage: InstagramCompletionStage;
+  constructor(stage: InstagramCompletionStage) {
+    super('Instagram completion failed');
+    this.name = 'InstagramCompletionFailure';
+    this.stage = stage;
+  }
+}
+
 /** Constructed per request by instagram-routes.ts only when the server-side Instagram config is complete.
  * Only a verified server Identity may construct its InstagramStore. No model-supplied principals. */
 export class InstagramService {
@@ -45,16 +61,33 @@ export class InstagramService {
     if (input.denied) throw new HttpError(400, 'Instagram connection cancelled');
     if (!input.code) throw new HttpError(400, 'Missing authorization response');
     await this.#store.reserve(org, this.#now());
-    const grant = await this.#adapter.exchange(input.code);
+    let grant: Awaited<ReturnType<InstagramReadAdapter['exchange']>>;
+    try { grant = await this.#adapter.exchange(input.code); }
+    catch (error) {
+      if (error instanceof HttpError) throw error;
+      throw new InstagramCompletionFailure('authorization_code_exchange');
+    }
     let providerUserHash: string;
     try { providerUserHash = await hashInstagramUserId(grant.userId); }
-    catch { throw new HttpError(502, 'Instagram connection unavailable'); }
+    catch { throw new InstagramCompletionFailure('provider_user_id_validation'); }
     // Upgrade before storing: the short-lived token never reaches D1; failure stores nothing (fail closed).
     await this.#store.reserve(org, this.#now());
-    const token = await this.#adapter.longLived(grant.accessToken);
+    let token: Awaited<ReturnType<InstagramReadAdapter['longLived']>>;
+    try { token = await this.#adapter.longLived(grant.accessToken); }
+    catch (error) {
+      if (error instanceof HttpError) throw error;
+      throw new InstagramCompletionFailure('long_lived_token_exchange');
+    }
     const received = this.#now();
-    const ciphertext = await this.#cipher.seal(org, pending.connection_id, token.accessToken);
-    await this.#store.save(org, pending, ciphertext, expiryFrom(received, token.expiresIn), received, providerUserHash);
+    let ciphertext: string;
+    try { ciphertext = await this.#cipher.seal(org, pending.connection_id, token.accessToken); }
+    catch { throw new InstagramCompletionFailure('credential_encryption'); }
+    try {
+      await this.#store.save(org, pending, ciphertext, expiryFrom(received, token.expiresIn), received, providerUserHash);
+    } catch (error) {
+      if (error instanceof HttpError) throw error;
+      throw new InstagramCompletionFailure('credential_storage');
+    }
     return { id: pending.connection_id, status: 'connected' };
   }
   /** Owner/admin-initiated, single-flight refresh. Any failure keeps the previous credential. */

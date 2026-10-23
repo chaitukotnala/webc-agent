@@ -178,7 +178,11 @@ test('same-origin staging synthetic connect, read-only profile, callback observa
     calls++;
     const url = new URL(String(input));
     if (url.href === 'https://api.instagram.com/oauth/access_token') {
+      assert.equal(init!.method, 'POST');
+      assert.ok(init!.body instanceof FormData);
+      assert.match(new Request(url, init).headers.get('content-type') ?? '', /^multipart\/form-data; boundary=/);
       assert.equal((init!.body as FormData).get('client_secret'), 'synthetic-instagram-oauth-secret');
+      assert.equal((init!.body as FormData).get('code'), 'synthetic-code');
       return Response.json({ data: [{ user_id: '111', permissions: 'instagram_business_basic', access_token: 'synthetic-short' }] });
     }
     if (url.origin + url.pathname === 'https://graph.instagram.com/access_token') {

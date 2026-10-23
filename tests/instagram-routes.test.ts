@@ -79,11 +79,18 @@ test('HTTPS callback controller completes only through authenticated, browser-bo
   const providerCalls: string[] = [];
   const longLivedToken = 'synthetic-long-lived-credential-xyz';
   const refreshedToken = 'synthetic-refreshed-credential-abc';
-  globalThis.fetch = (async (input: RequestInfo | URL) => {
+  let rejectCodeExchange = false;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input));
     providerCalls.push(url.origin + url.pathname);
-    if (url.href === 'https://api.instagram.com/oauth/access_token')
+    if (url.href === 'https://api.instagram.com/oauth/access_token') {
+      assert.equal(init?.method, 'POST');
+      assert.ok(init?.body instanceof FormData);
+      assert.match(new Request(url, init).headers.get('content-type') ?? '', /^multipart\/form-data; boundary=/);
+      if (rejectCodeExchange) return Response.json({ error_type: 'OAuthException', code: 400,
+        error_message: 'synthetic-private-provider-error' }, { status: 400 });
       return Response.json({ data: [{ access_token: providerToken, user_id: '12345', permissions: 'instagram_business_basic' }] });
+    }
     if (url.origin + url.pathname === 'https://graph.instagram.com/access_token' &&
       url.searchParams.get('grant_type') === 'ig_exchange_token' && url.searchParams.get('client_secret') === appSecret &&
       url.searchParams.get('access_token') === providerToken)
@@ -271,6 +278,27 @@ test('HTTPS callback controller completes only through authenticated, browser-bo
     assert.equal((await call(appOrigin, api + '/connections/' + connection.id + '/profile', { subject: 'user_owner', method: 'POST' })).status, 404);
     const emptyList = await (await call(appOrigin, api + '/connections', { subject: 'user_owner' })).json() as { connections: unknown[] };
     assert.equal(emptyList.connections.length, 0);
+
+    // A provider rejection is stage-labelled in Worker diagnostics without logging error text or OAuth material.
+    const failedAttempt = await start();
+    const failedCallback = await callback('code=synthetic-code&state=' + failedAttempt.state, failedAttempt.proof);
+    const diagnostics: string[] = [];
+    const originalConsoleError = console.error;
+    console.error = (...values: unknown[]) => { diagnostics.push(values.map(String).join(' ')); };
+    rejectCodeExchange = true;
+    let failedCompletion: Response;
+    try {
+      failedCompletion = await complete('user_owner', failedAttempt.proof + '; ' + failedCallback.result, failedAttempt.state);
+    } finally {
+      rejectCodeExchange = false;
+      console.error = originalConsoleError;
+    }
+    assert.equal(failedCompletion!.status, 502);
+    assert.ok(diagnostics.some(message => message.includes('authorization_code_exchange failed: HTTP 400 (OAuthException:400)')));
+    assert.ok(diagnostics.some(message => message.includes('completion failed: authorization_code_exchange')));
+    assert.ok(diagnostics.every(message => !message.includes('synthetic-private-provider-error')
+      && !message.includes('synthetic-code') && !message.includes(providerToken) && !message.includes(longLivedToken)));
+    assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM instagram_credentials').first<{ n: number }>())?.n, 0);
 
     // Denial consumes the attempt and creates no credential.
     const second = await start();

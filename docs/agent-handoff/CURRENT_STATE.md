@@ -1,75 +1,81 @@
 # Current state
 
-Checkpoint: H016 — 2026-10-23 (Asia/Calcutta)
-Agent: Antigravity
-Active task: H016 real Instagram OAuth 502 investigation & fix complete (uncommitted); staging deployment and live controlled retest BLOCKED pending owner review & approval.
+Checkpoint: H017 — 2026-10-23 (Asia/Calcutta)
+Agent: GitHub Copilot
+Active task: Local H017 OAuth 502 fix and verification complete. Staging deployment and controlled live retest remain BLOCKED pending separate owner approval.
 Repository: C:\my apps\AIwebC\webc-agent
 Branch: m2-instagram-oauth
-HEAD: f7ab8d5 (security: H015 staging ingress protection)
+HEAD: c716497 (fix: H016 Instagram Business Login token exchange)
 
-## Verified starting tree and preservation
+## Starting state and preservation
 
-Initial git status showed branch `m2-instagram-oauth` at HEAD `f7ab8d5` (commit of H015).
-UI (`apps/web`), lockfile (`package-lock.json`), and shared agent instruction files (`AGENTS.md` and
-`.github/copilot-instructions.md`) were checked and confirmed byte-for-byte unchanged and identical.
-Owner's uncommitted `.gitignore` rule (`/infra/cloudflare/.staging.env`) was preserved untouched.
-The instruction-drift assertion in `scripts/check-boundaries.mjs` remains intact.
-No deployment, push, commit, remote D1, DNS, or real-secret operation was run.
+The current branch was at H016 commit c716497. The only pre-existing worktree change was the owner's
+`.gitignore` entry for `infra/cloudflare/.staging.env`; it remains intact. No commits, pushes,
+deployments, Cloudflare changes, local secret files or staging logs were accessed. No values from the
+attached screenshots were copied into source, docs or logs.
+The approved UI, `package-lock.json`, `AGENTS.md`, `.github/copilot-instructions.md` and the instruction
+parity assertion remain unchanged.
 
-## Implemented and verified (H016)
+## H017 finding and fix
 
-- Root cause investigation of real staging 502 Bad Gateway:
-  - During the first real Instagram Business Login attempt on `https://webc-staging.aiwebc.in`, after user authorization, the frontend POSTed to `/api/organizations/:org/instagram/callback` and received HTTP 502 Bad Gateway `{"error":"Instagram connection failed"}` with `Cache-Control: no-store`.
-  - Underlying cause 1: Meta token exchange endpoint (`POST https://api.instagram.com/oauth/access_token`) returns only `{ "access_token": "...", "user_id": "..." }` without a `permissions` property (permissions are confirmed by Meta during user consent prior to authorization code issuance). `MetaInstagramAdapter.exchange` previously assumed `grant.permissions` was present, falling back to an empty array and throwing `Error('Required Instagram permission was not granted')`.
-  - Underlying cause 2: In `completeInstagramConnection` (`apps/mcp-server/src/instagram-routes.ts`), non-`HttpError` errors were caught and converted to `[502, 'Instagram connection failed']` with zero `console.error` logging, explaining why `wrangler tail` showed no underlying exception.
-  - Underlying cause 3: Token exchange sent `FormData` (`multipart/form-data`) instead of standard OAuth 2.0 `application/x-www-form-urlencoded` (`URLSearchParams`).
-  - Underlying cause 4: Profile endpoint (`/me?fields=user_id,username`) can return identifiers under `id` as well as `user_id`.
-- Implemented targeted, fail-safe fix (D013):
-  - In `packages/integrations/src/instagram.ts`:
-    - Updated `exchange()` to use `new URLSearchParams(...)` with `'Content-Type': 'application/x-www-form-urlencoded'`.
-    - Made `permissions` check optional: strictly validates `instagram_business_basic` when `grant.permissions` is present (string or array); does not reject when absent.
-    - Updated `#request()`: on `!response.ok`, extracts sanitized error category (`HTTP <status> (<type>:<code:subcode>)`) and logs via `console.error('[Instagram Provider] request failed: ...')` without leaking tokens, codes, or secrets. Throws standard `Error('Provider request failed')`.
-    - Updated `profile()`: supports `result.user_id ?? result.id` with string/safe integer/bigint normalization.
-  - In `apps/mcp-server/src/instagram-routes.ts`:
-    - Added sanitized diagnostic logging (`console.error('[Instagram OAuth] completion failed: <diagnostic>')` and in `toErrorResponse`) so `wrangler tail` immediately displays error causes without leaking secrets. Client responses remain generic 502.
-  - In `tests/instagram.test.ts`:
-    - Added comprehensive regression test `H016 regression: adapter accepts real Meta Business Login token response without permissions field and with 17-digit user_id`, verifying form-urlencoded payload, missing permissions handling, 17-digit user IDs, explicit wrong permission rejection, and sanitized error logging.
-- Automated test coverage:
-  - Full test suite passes: 58/58 tests, zero failures, zero skips.
-  - UI regression tests pass: 13/13.
-  - Synthetic MCP smoke test passes.
+- Current official Meta Business Login documentation specifies multipart form fields (`curl -F`) for
+  the authorization-code POST to `api.instagram.com/oauth/access_token`. Its documented success shape
+  is a `data` array containing `access_token`, string `user_id`, and granted `permissions`. The current
+  Get Started guide documents `/me` as a `data` array with `user_id` and `username`. Long-lived/refresh
+  responses remain flat `{access_token, token_type, expires_in}` objects.
+- H016 changed the code-exchange body from `FormData` to URL-encoded data, contrary to the official
+  request example. The source mismatch is confirmed; provider rejection at this stage can produce the
+  reported generic 502. No deployed Worker diagnostic was available in this session, so the remote
+  incident's sole cause is not independently proven.
+- Restored multipart `FormData`, letting Fetch supply its boundary. The adapter continues to accept the
+  documented `data` envelope, validates any supplied permission list, tolerates the previously observed
+  missing-permissions shape, and parses documented wrapped `/me` results plus legacy direct responses.
+  Unsafe numeric account IDs are rejected instead of silently rounded.
+- Added fixed operation/stage labels in Worker diagnostics. Provider logs contain only operation,
+  HTTP status and validated type/code/subcode; OAuth completion logs only a fixed stage/category.
+  Raw provider response text, URLs, tokens, authorization codes, cookies and exception messages are
+  not logged. Browser errors remain generic.
+- Existing OAuth transaction consumption and browser-proof binding stay single-use. Long-lived token
+  exchange still precedes tenant/connection-bound encryption and D1 persistence. Failed exchange
+  stores no credential; the user must start a new flow.
 
-## Actual checks (H016)
+## Actual checks (H017)
 
 | Command/check | Result |
 | --- | --- |
-| Starting boundary check | PASS boundary assertions, private packages, instruction parity, staging template |
-| Starting typecheck | PASS tsc --noEmit |
-| Unit tests (Miniflare D1/transports) | PASS 58/58, zero failed/skipped/cancelled |
-| npm run check | PASS 58/58; boundaries, typecheck, Worker dry-run (813.89 KiB), Vite build |
-| node scripts/ui-test.mjs | PASS 13/13 (branding/theme, editor, mobile/tablet, OAuth mocks, dialogs) |
-| node scripts/smoke-synthetic.mjs | PASS real local Worker, synthetic keys/D1, modern + legacy MCP discovery/filter/preview |
-| npm run staging:prepare | PASS synthetic Vite build & Worker+ASSETS dry-run, no upload |
-| npm run staging:migrations | PASS 0001–0006 locally; no pending migrations |
-| UI/lockfile/shared instruction preservation | PASS git diff --quiet HEAD for apps/web, package-lock.json, AGENTS.md, .github/copilot-instructions.md |
+| Focused Instagram/staging tests | PASS 29/29: `node --experimental-strip-types --test tests/instagram.test.ts tests/instagram-routes.test.ts tests/staging.test.ts` |
+| `npm run check` | PASS boundaries, typecheck, 58/58 tests (0 failed/skipped), Worker/Vite builds |
+| `node scripts/ui-test.mjs` | PASS 13/13, including theme, responsive layout, branding and OAuth UI regressions |
+| `node scripts/smoke-synthetic.mjs` | PASS synthetic local Worker and modern/legacy MCP smoke |
+| `npm run staging:prepare` | PASS isolated synthetic assets build and Wrangler dry-run only; no upload |
+| Preservation/whitespace | PASS UI, lockfile and instruction files unchanged; `git diff --check` clean |
+
+Interim failures were corrected and rerun: initial mock transports did not materialize Fetch's
+multipart boundary, then the missing package type export and one legacy test expectation were fixed.
+The final full check is green. No migrations changed, so staging migration rehearsal was not rerun.
 
 ## Changed files
 
-Modified:
-- `packages/integrations/src/instagram.ts` (urlencoded exchange, optional permissions, sanitized error logging, profile id fallback)
-- `apps/mcp-server/src/instagram-routes.ts` (sanitized diagnostic error logging to console.error)
-- `tests/instagram.test.ts` (added H016 regression test suite)
-- `docs/agent-handoff/CURRENT_STATE.md` (H016 checkpoint)
-- `docs/agent-handoff/TASK_TRACKER.md` (H016 checkpoint header and M2-06 update)
-- `docs/agent-handoff/DECISIONS.md` (appended D013)
+- `packages/integrations/src/instagram.ts`
+- `apps/mcp-server/src/instagram-service.ts`
+- `apps/mcp-server/src/instagram-routes.ts`
+- `tests/instagram.test.ts`
+- `tests/instagram-routes.test.ts`
+- `tests/staging.test.ts`
+- `docs/M2_06_OWNER_SETUP.md`
+- `docs/agent-handoff/CURRENT_STATE.md`
+- `docs/agent-handoff/TASK_TRACKER.md`
+- `docs/agent-handoff/DECISIONS.md`
 
-## Readiness and remaining risks
+The existing `.gitignore` change is not H017 work and was preserved.
 
-- All changes are local and uncommitted on branch `m2-instagram-oauth`.
-- No sensitive credentials, tokens, or codes are logged or exposed.
-- Fix addresses the exact root cause of the 502 error observed during real staging OAuth.
-- Live controlled retest requires deploying the updated Worker bundle to staging `webc-agent-staging`.
+## Readiness and next step
 
-## Exact next step
-
-Owner reviews H016 investigation and fix, approves staging deployment (`npm run staging:deploy`), and initiates one controlled Instagram Business Login retest.
+H017 is locally verified, not deployed or live-accepted. Keep Meta deauthorize/data-deletion callbacks
+disabled. Do not retry the same authorization code. After owner approval for a staging-only Worker
+deployment, follow the H017 controlled connection retest in `docs/M2_06_OWNER_SETUP.md`: perform one
+fresh owner/test-account flow, inspect only safe stage diagnostics in the approved staging log view
+(never use `wrangler tail` during real OAuth), verify the genuine read-only profile and metadata-only
+D1 evidence, then disconnect and revoke the test account. If the attempt still fails, stop and provide
+only the fixed safe diagnostic stage/status category—never request or share raw logs, URLs, payloads,
+codes, tokens, or cookies.

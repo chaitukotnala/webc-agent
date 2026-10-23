@@ -6,7 +6,7 @@ import { AccessDenied, clearInstagramBrowserCookie, clearInstagramCallbackResult
 import type { D1Database } from '@cloudflare/workers-types';
 import { INSTAGRAM_DATA_DELETION_PATH, INSTAGRAM_DEAUTHORIZE_PATH, INSTAGRAM_DELETION_STATUS_PATH,
   type InstagramRuntime, type InstagramProviderRuntime } from './instagram-config.ts';
-import { InstagramService } from './instagram-service.ts';
+import { InstagramCompletionFailure, InstagramService } from './instagram-service.ts';
 
 export const INSTAGRAM_RETURN_PATH = '/?instagram=return';
 export const INSTAGRAM_FAILED_PATH = '/?instagram=failed';
@@ -25,9 +25,15 @@ function service(db: D1Database, identity: Identity, runtime: InstagramRuntime, 
   return new InstagramService(new InstagramStore(db, identity), runtime.cipher, runtime.adapter, runtime.redirectUri, now);
 }
 
+function safeDiagnostic(error: unknown): string {
+  if (error instanceof InstagramCompletionFailure) return error.stage;
+  if (error instanceof HttpError) return `http_${error.status}`;
+  if (error instanceof AccessDenied) return 'access_denied';
+  return 'internal_failure';
+}
+
 function toErrorResponse(error: unknown, fallback = 'Instagram request failed'): Response {
-  const diagnostic = error instanceof Error ? error.message : 'Unknown error';
-  console.error(`[Instagram OAuth] request failed: ${diagnostic}`);
+  console.error(`[Instagram OAuth] request failed: ${safeDiagnostic(error)}`);
   const [status, message] = error instanceof HttpError ? [error.status, error.message]
     : error instanceof AccessDenied ? [403, 'Forbidden'] : [502, fallback];
   const headers = sensitiveHeaders();
@@ -85,8 +91,7 @@ export async function completeInstagramConnection(request: Request, input: Recor
     const connection = await service(db, identity, runtime, now).complete(org, callback, cookieHeader);
     return new Response(JSON.stringify({ connection }), { status: 201, headers });
   } catch (error) {
-    const diagnostic = error instanceof Error ? error.message : 'Unknown error';
-    console.error(`[Instagram OAuth] completion failed: ${diagnostic}`);
+    console.error(`[Instagram OAuth] completion failed: ${safeDiagnostic(error)}`);
     const [status, message] = error instanceof HttpError ? [error.status, error.message]
       : error instanceof AccessDenied ? [403, 'Forbidden'] : [502, 'Instagram connection failed'];
     return new Response(JSON.stringify({ error: message }), { status, headers });

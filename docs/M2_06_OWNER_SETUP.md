@@ -173,6 +173,33 @@ try multiple secrets or default to the general Meta secret. A wrong secret resul
 Changing the encryption key/label without re-encrypting existing rows makes them unreadable; rotation and
 scheduled refresh remain separate M2-04R work.
 
+### H017 controlled connection retest
+
+This procedure does not authorize deployment or change any feature flag. After a separately approved
+staging-only Worker deployment, retain the current OAuth setting and keep both Meta callback settings
+disabled. Use one allowlisted owner and one owned Instagram Professional test account.
+
+1. Confirm the deployed Worker version and staging origin; verify no production route or resource is
+   involved. Confirm request-body, authorization-header, cookie, full-URL, and provider-egress URL
+   logging are disabled. Do not use `wrangler tail` during a real OAuth flow.
+2. Sign in to the staging UI, select the isolated test workspace, start Instagram connection, review
+   the basic-profile-only consent screen, and allow once. Do not copy, screenshot, or share callback
+   URLs, authorization codes, request payloads, or cookies. If the UI reports failure, stop rather than
+   retrying the same authorization.
+3. In the approved staging Worker console view, inspect only the fixed safe diagnostic category, such
+   as `authorization_code_exchange`, `long_lived_token_exchange`, `credential_encryption`, or
+   `credential_storage`; provider HTTP diagnostics may include only status and validated type/code.
+   Never share raw provider response text or request details. If no safe diagnostic is available, stop
+   and review logging configuration before another attempt.
+4. On success, verify the UI shows the genuine account and the read-only profile action succeeds.
+   In the approved staging D1 console, verify there is one connected credential row, its scope is
+   `instagram_business_basic`, its token kind is `long`, and its expiry is set. Inspect only metadata;
+   never select, print, or export ciphertext or credentials. A 201 callback response and row count are
+   acceptance evidence, not proof of production readiness.
+5. Disconnect the account through the UI and verify the connection disappears. Revoke WebC access
+   through Instagram's official account/app settings where applicable. Record only pass/fail and the
+   deployed Worker version; do not record account IDs or provider data.
+
 ## 7. Controlled canary: confirm signatures and ID mapping before deletion
 
 No official evidence retrieved in this session establishes equality between the callback user_id and

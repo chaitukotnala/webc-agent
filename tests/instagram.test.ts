@@ -5,7 +5,7 @@ import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
 import { Store, InstagramStore } from '@aiwebc/data';
 import { CredentialCipher, hashOAuthState, newOAuthState, readInstagramBrowserProof, createInstagramBrowserProof } from '@aiwebc/security';
 import { MetaInstagramAdapter, type InstagramReadAdapter } from '@aiwebc/integrations';
-import { InstagramService } from '../apps/mcp-server/src/instagram-service.ts';
+import { InstagramCompletionFailure, InstagramService } from '../apps/mcp-server/src/instagram-service.ts';
 import { handleApiRequest } from '../apps/mcp-server/src/api.ts';
 
 const redirect = 'https://webc.example.test/oauth/instagram/callback';
@@ -113,21 +113,34 @@ test('provider errors, oversized payloads and missing permissions never expose r
   await assert.rejects(adapter.profile('synthetic-secret'),/^Error: Provider request failed$/);
 });
 
-test('H016 regression: adapter accepts real Meta Business Login token response without permissions field and with 17-digit user_id', async () => {
+test('H017 regression: Meta code exchange uses documented multipart form and parses official response envelopes', async () => {
   const calls: { url: string; init: RequestInit }[] = [];
+  const wireRequests: Request[] = [];
   const adapter = new MetaInstagramAdapter(config, async (input, init) => {
     calls.push({ url: String(input), init: init! });
+    const request = new Request(String(input), init);
+    wireRequests.push(request.clone());
     if (calls.length === 1) {
-      // Real Meta Instagram Business Login response: no permissions field, no data array wrapper, 17-digit user_id
+      const contentType = request.headers.get('content-type') ?? '';
+      if (!(init?.body instanceof FormData) || !contentType.startsWith('multipart/form-data; boundary=')) {
+        return Response.json({ error_type: 'OAuthException', code: 400,
+          error_message: 'synthetic-invalid-request-format' }, { status: 400 });
+      }
+      // Meta documents a data-array response with granted permissions and a string Instagram-scoped user ID.
       return Response.json({
-        access_token: 'meta-short-token-example',
-        user_id: '17841405793187218'
+        data: [{
+          access_token: 'meta-short-token-example',
+          user_id: '17841405793187218',
+          permissions: 'instagram_business_basic'
+        }]
       });
     }
-    // Real Meta Graph API profile response using 'id' field
+    // Current Get Started documentation also wraps /me results in a data array.
     return Response.json({
-      id: '17841405793187218',
-      username: 'real.test.account'
+      data: [{
+        user_id: '17841405793187218',
+        username: 'real.test.account'
+      }]
     });
   });
 
@@ -136,28 +149,47 @@ test('H016 regression: adapter accepts real Meta Business Login token response w
   assert.equal(grant.userId, '17841405793187218');
   assert.equal(grant.scope, 'instagram_business_basic');
   assert.equal(calls[0]!.url, 'https://api.instagram.com/oauth/access_token');
-  assert.equal(calls[0]!.init.method, 'POST');
-  assert.equal(new Headers(calls[0]!.init.headers).get('content-type'), 'application/x-www-form-urlencoded');
-  const sentParams = calls[0]!.init.body as URLSearchParams;
-  assert.equal(sentParams.get('client_id'), config.appId);
-  assert.equal(sentParams.get('client_secret'), config.appSecret);
-  assert.equal(sentParams.get('grant_type'), 'authorization_code');
-  assert.equal(sentParams.get('redirect_uri'), redirect);
-  assert.equal(sentParams.get('code'), 'meta-real-auth-code');
+  assert.equal(wireRequests[0]!.method, 'POST');
+  assert.ok(calls[0]!.init.body instanceof FormData);
+  assert.match(wireRequests[0]!.headers.get('content-type') ?? '', /^multipart\/form-data; boundary=/);
+  const sentForm = await wireRequests[0]!.formData();
+  assert.equal(sentForm.get('client_id'), config.appId);
+  assert.equal(sentForm.get('client_secret'), config.appSecret);
+  assert.equal(sentForm.get('grant_type'), 'authorization_code');
+  assert.equal(sentForm.get('redirect_uri'), redirect);
+  assert.equal(sentForm.get('code'), 'meta-real-auth-code');
 
   const profile = await adapter.profile(grant.accessToken);
   assert.equal(profile.userId, '17841405793187218');
   assert.equal(profile.username, 'real.test.account');
+  assert.equal(calls[1]!.url, 'https://graph.instagram.com/v25.0/me?fields=user_id,username');
 
-  // Verify explicit wrong permission still fails closed
+  // Retain the observed no-permissions-field compatibility path; the requested scope remains fixed.
+  const noPermissionsAdapter = new MetaInstagramAdapter(config, async () =>
+    Response.json({ data: [{ access_token: 'synthetic-token', user_id: '17841405793187218' }] }));
+  assert.equal((await noPermissionsAdapter.exchange('synthetic-code')).scope, 'instagram_business_basic');
+  const unsafeNumericIdAdapter = new MetaInstagramAdapter(config, async () =>
+    Response.json({ data: [{ user_id: 17841405793187218, username: 'real.test.account' }] }));
+  await assert.rejects(unsafeNumericIdAdapter.profile('synthetic-token'), /^Error: Invalid Instagram profile$/);
+
+  // If a permission list is returned, an unexpected scope still fails closed.
   const wrongPermAdapter = new MetaInstagramAdapter(config, async () =>
     Response.json({ access_token: 'token', user_id: '12345', permissions: 'some_other_permission' }));
   await assert.rejects(wrongPermAdapter.exchange('code'), /Required Instagram permission was not granted/);
 
-  // Verify sanitized error logging on provider error without exposing secrets
+  // The token endpoint documents top-level OAuth error fields. Only the operation and safe code are logged.
   const errorAdapter = new MetaInstagramAdapter(config, async () =>
-    Response.json({ error: { message: 'Secret error text', type: 'OAuthException', code: 100 } }, { status: 400 }));
-  await assert.rejects(errorAdapter.exchange('code'), /^Error: Provider request failed$/);
+    Response.json({ error_type: 'OAuthException', code: 100, error_message: 'synthetic-private-error-detail' }, { status: 400 }));
+  const messages: string[] = [];
+  const originalError = console.error;
+  console.error = (...values: unknown[]) => { messages.push(values.map(String).join(' ')); };
+  try {
+    await assert.rejects(errorAdapter.exchange('code'), /^Error: Provider request failed$/);
+  } finally {
+    console.error = originalError;
+  }
+  assert.ok(messages.some(message => message.includes('authorization_code_exchange failed: HTTP 400 (OAuthException:100)')));
+  assert.ok(messages.every(message => !message.includes('synthetic-private-error-detail')));
 });
 
 test('D1 OAuth state is user/tenant/redirect bound, expiring and atomically single-use under concurrency', async () => {
@@ -308,7 +340,8 @@ test('disconnect during exchange cancels pending grants and failed exchange cann
     assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM instagram_credentials').first<{n:number}>())?.n,0);
     adapter.exchange = async () => { throw new Error('Provider request failed'); };
     const failed = stateFrom(await service.begin(org,'profile-v1'));
-    await assert.rejects(complete(service,org,{state:failed,code:'synthetic-code'}),/Provider request failed/);
+    await assert.rejects(complete(service,org,{state:failed,code:'synthetic-code'}),
+      error => error instanceof InstagramCompletionFailure && error.stage === 'authorization_code_exchange');
     await assert.rejects(complete(service,org,{state:failed,code:'synthetic-code'}),/expired or invalid/);
   } finally { await mf.dispose(); }
 });
