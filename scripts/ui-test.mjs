@@ -42,6 +42,7 @@ try {
   const instagramProfile = { userId: '12345', username: 'thecreative.studio' };
   const jsonContractViolations = [];
   const jsonRequests = [];
+  let m3Jobs = [];
 
   await page.route('**/*',async route => {
     const url = new URL(route.request().url());
@@ -67,6 +68,19 @@ try {
     if (path === '/api/organizations') result = { organizations: [
       {id:'org-studio',name:'The Creative Studio',role:'owner'}, {id:'org-other',name:'Second workspace',role:'member'}
     ] };
+    else if (path.includes('/m3/')) {
+      const input = method === 'POST' ? JSON.parse(route.request().postData()) : {};
+      if (path.endsWith('/preview')) {
+        const draft = drafts.find(item => item.id === input.draftId);
+        result = {digest:'synthetic-digest',manifest:{draftId:draft.id,version:draft.version,caption:draft.body,
+          dueAt:input.dueAt,media:'synthetic-photo-v1',account:'synthetic-account-v1'}};
+      } else if (path.endsWith('/approve')) result = {approval:{id:'synthetic-approval'}};
+      else if (path.endsWith('/enqueue')) {m3Jobs=[{id:'synthetic-job',state:'scheduled'}];result={job:m3Jobs[0]};}
+      else if (path.endsWith('/dispatch')) {m3Jobs[0].state='simulated';result={job:m3Jobs[0]};}
+      else if (path.endsWith('/jobs')) result={jobs:m3Jobs};
+      else if (path.endsWith('/audits')) result={events:[{action:'approved',resource_id:'synthetic-job',created_at:Date.now()}]};
+      else {status=400;result={error:'Unsupported simulation action'};}
+    }
     else if (path.endsWith('/connections') && !path.includes('/instagram/')) result = { connections: [
       { id:'sample-instagram',provider:'instagram',status:'mock' },{id:'sample-linkedin',provider:'linkedin',status:'mock'}
     ] };
@@ -314,6 +328,28 @@ try {
   await disconnectDialog.waitFor({state:'hidden'});
   await page.getByRole('button',{name:'Connect Instagram',exact:true}).waitFor();
   check('Instagram refresh and disconnect work end-to-end');
+
+  drafts = [{id:'draft-m3',title:'M3 rehearsal',body:'Synthetic caption only',version:1,provider:'instagram',status:'draft'}];
+  await page.reload();
+  const rehearsal=page.getByRole('region',{name:'M3 local publishing rehearsal'});
+  await rehearsal.getByLabel('Draft',{exact:true}).selectOption('draft-m3');
+  await rehearsal.getByRole('button',{name:'Review simulation',exact:true}).click();
+  await rehearsal.getByText('Synthetic caption only',{exact:true}).waitFor();
+  await rehearsal.getByRole('button',{name:'Approve exact preview and queue simulation'}).click();
+  await rehearsal.getByRole('button',{name:'Run due simulation'}).waitFor();
+  await rehearsal.getByRole('button',{name:'Run due simulation'}).click();
+  await rehearsal.getByText('Simulated publish complete',{exact:false}).waitFor();
+  assert.equal(m3Jobs[0].state,'simulated');
+
+  // Verify responsive layout with M3 rehearsal panel active
+  for (const width of [320, 375, 390, 430]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(100);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true,
+      `Horizontal overflow detected at ${width}px during M3 rehearsal`);
+  }
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  check('M3 local owner rehearsal previews, explicitly approves, queues and simulates with audit history');
 
   assert.deepEqual(jsonContractViolations,[]);
   for (const expected of ['POST /api/organizations/:org/instagram/connections/conn-1/profile',

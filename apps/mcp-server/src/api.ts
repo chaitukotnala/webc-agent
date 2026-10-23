@@ -2,6 +2,7 @@ import { AccessDenied } from '@aiwebc/security';
 import { Store, type DraftInput, type Role } from '@aiwebc/data';
 import { HttpError, type Identity } from '@aiwebc/identity';
 import { listMockConnections, previewPost } from '@aiwebc/integrations';
+import { handleM3 } from './m3-routes.ts';
 import type { D1Database } from '@cloudflare/workers-types';
 import type { InstagramSetup } from './instagram-config.ts';
 import {
@@ -11,7 +12,7 @@ import {
   disconnectInstagramConnection
 } from './instagram-routes.ts';
 
-export interface ApiEnv { DB?: D1Database }
+export interface ApiEnv { DB?: D1Database; APP_ENV?: string }
 export interface ApiOptions { instagram?: InstagramSetup; now?: () => number }
 
 function json(body: unknown, status = 200): Response {
@@ -94,6 +95,12 @@ export async function handleApiRequest(
 
     const organizationId = path[2]!;
     await store.registerSelf();
+
+    if (path.length === 5 && path[3] === 'm3') {
+      if (!['local','test'].includes(env.APP_ENV ?? '') || !['127.0.0.1','localhost'].includes(url.hostname))
+        return json({ error: 'M3 simulation is local only' }, 403);
+      return await handleM3(request,db,identity,organizationId,path[4]!,options.now ?? Date.now);
+    }
 
     if (path.length === 4 && path[3] === 'drafts' && method === 'GET')
       return json({ drafts: await store.drafts(organizationId) });

@@ -1,5 +1,58 @@
 # Current state
 
+Checkpoint: H022 — 2026-10-23 (Asia/Calcutta)
+Agent: Antigravity (recovering Codex's interrupted M3-FOUNDATION increment)
+Active task: M3-FOUNDATION local mock approval and publishing-job foundation complete locally; ready for owner review.
+Repository: C:\my apps\AIwebC\webc-agent
+Branch: m2-instagram-oauth
+Verified HEAD: 190b335
+
+## H022 deliverable and evidence
+
+- **M3 Foundation Recovered and Completed:**
+  - `migrations/0007_m3_mock_jobs.sql`: Additive tables `m3_mock_approvals`, `m3_mock_jobs`, `m3_mock_audit` with strict foreign keys to `organization_memberships`.
+  - `packages/data/src/m3-mock.ts`: `M3MockStore` implements versioned content preview, exact SHA-256 manifest approval (`organizationId`, `draftId`, `version`, `caption`, `media: 'synthetic-photo-v1'`, `account: 'synthetic-account-v1'`, `dueAt`), atomic deduplicated job enqueueing, simulated dispatch, and cancellation. Exported via `@aiwebc/data`.
+  - Security gates: All operations strictly require owner membership (`role='owner'`, `status='active'`), failing closed for admins/members. Approval consumption is single-use (`consumed=1`); edits to the draft or expiry after 15 min mark the job `blocked`.
+  - Simulation isolation: Zero network calls, zero Meta requests, zero credential decryption or access to `instagram_credentials`. All simulated jobs remain synthetic (`fixture = 'synthetic-photo-v1'`, `account = 'synthetic-account-v1'`). Daily rolling quota limit of 10 simulation jobs enforced atomically in D1.
+  - `apps/mcp-server/src/api.ts` & `m3-routes.ts`: Routes `/api/organizations/:org/m3/:action` guarded by `['local','test'].includes(env.APP_ENV)` and loopback hostname. Remote requests return 403.
+  - `apps/web/src/M3Simulation.tsx`: Owner-only local rehearsal panel for draft preview, approval digest confirmation, job enqueueing, simulated dispatch, and audit inspection.
+  - Responsive styling: Added `.m3-rehearsal` CSS and responsive padding in `apps/web/src/styles.css` ensuring zero horizontal overflow on 320px, 375px, 390px, 430px, 768px, and 1440px viewports.
+  - Tests: `tests/m3-mock.test.ts` expanded to 7 tests, validating exact approval binding, duplicate-safe concurrency, schedule persistence, cancellation precedence, draft-edit invalidation, expiry invalidation, owner role gating, cross-tenant isolation, atomic audit rollback, rolling daily budget (10 jobs), zero Instagram credential access, zero fetch calls, and safe audit scrubbing.
+  - UI regression: `scripts/ui-test.mjs` verifies the complete end-to-end rehearsal lifecycle in Chromium without external requests or dialogs.
+
+## Actual checks (H022)
+
+| Command/check | Result |
+| --- | --- |
+| `npm run check` | PASS 68/68 tests; boundaries, typecheck, dry-run build (828.30 KiB / 170.38 KiB gzip), Vite build (18.99 KiB CSS / 377.41 KiB JS) |
+| `node scripts/ui-test.mjs` | PASS 16/16 checks (including M3 rehearsal and responsive assertions at 320, 375, 390, 430, 768, 1440px) |
+| `node scripts/smoke-synthetic.mjs` | PASS modern and legacy Workers MCP discovery, tenant filtering, preview |
+| `npm run staging:prepare` | PASS dry-run only; staging assets and Worker build verified |
+| `git diff --check` | PASS no whitespace errors |
+| Instruction parity | PASS `check-boundaries.mjs` verified byte-identical instructions |
+
+## Modified and untracked files (local uncommitted)
+
+- Untracked:
+  - `apps/mcp-server/src/m3-routes.ts`
+  - `apps/web/src/M3Simulation.tsx`
+  - `docs/M3_IMPLEMENTATION_BRIEF.md`
+  - `migrations/0007_m3_mock_jobs.sql`
+  - `packages/data/src/m3-mock.ts`
+  - `tests/m3-mock.test.ts`
+- Modified:
+  - `apps/mcp-server/src/api.ts`
+  - `apps/web/src/App.tsx`
+  - `apps/web/src/styles.css`
+  - `packages/data/src/index.ts`
+  - `scripts/ui-test.mjs`
+  - `docs/agent-handoff/CURRENT_STATE.md`, `TASK_TRACKER.md`, `DECISIONS.md`
+  - `.gitignore` (owner's addition preserved untouched)
+
+Next: Owner review of M3-FOUNDATION local increment. Next recommended implementation slice: M3-01 / MediaStore (JPEG image upload pipeline, quarantine, signature sniffing, aspect ratio validation, EXIF stripping, and immutable content-addressable storage).
+
+## Previous H021 checkpoint (historical)
+
 Checkpoint: H020 — 2026-10-23 (Asia/Calcutta)
 Agent: Antigravity & GitHub Copilot
 Active task: H020 mobile UI responsiveness and JSON API mutations complete locally (uncommitted); ready for combined staging deployment.

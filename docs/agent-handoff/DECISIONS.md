@@ -613,3 +613,63 @@ Consequences:
 - Dark and light themes, branding colors, contrast, and desktop layout remain preserved.
 - Zero changes to backend APIs, authentication, OAuth, tokens, D1, or Cloudflare infrastructure.
 - Ready for combined staging deployment alongside the 4230d0b JSON API mutation fix.
+
+## D019 — M3 brief and local-first publishing boundary (H021, 2026-10-23)
+Agent: Codex. Status: implementation proposal for Astra review; documentation only.
+
+Context: owner requested a comprehensive M3 plan including AI drafting, uploaded media and approved
+Instagram publishing/scheduling, with all work local until M3 is reviewed. HEAD verified as 190b335.
+The reported connection uses the existing basic-profile flow; it is not evidence of publishing access.
+
+Decision: use docs/M3_IMPLEMENTATION_BRIEF.md for phased local mock implementation and acceptance.
+Preserve M2 and the current connected account. Require a separate verified publishing grant and
+versioned consent; never derive write permission from the existing missing-permissions fallback.
+Bind human approval to immutable content/media/account/schedule; reconcile uncertain external writes
+rather than blindly reposting. Store/queue/model adapters remain mock-first, with no cloud provisioning.
+
+Sources: indexed Meta content-publishing, IG User media/container/media_publish/publishing-limit references
+and Meta's official Instagram Postman collection, checked 2026-10-23; links and retrieval limitations in
+section 3 of the brief. Direct Meta pages returned inaccessible/429. Media and quota inconsistencies
+remain activation gates, not grounds to invent a guaranteed allowance. App Review/dashboard settings
+were not inspected. Current M2 open lifecycle/callback gates remain open.
+
+Consequences: M3-BRIEF is complete; M3 implementation remains NOT_STARTED. No permission upgrade,
+production publishing implementation, deployment, commit, push, cloud change or account operation was
+performed. npm run check passed 61/61 tests, boundaries, typecheck and local builds. Astra's next task is
+M3-00, followed by the smallest JPEG-to-mock-publish vertical slice.
+## D020 — M3-FOUNDATION local mock approval and publishing-job control plane (H022, 2026-10-23)
+Agent: Antigravity & Codex. Status: local mock implementation and security tests verified; uncommitted.
+
+Context:
+- Following the M3 brief (H021/D019), Codex began an initial control plane increment for local photo
+  approval and simulated publishing jobs before implementing the binary media upload layer.
+- Antigravity resumed this work, verifying all assertions, connecting package exports, adding security
+  regression tests, and establishing responsive rehearsal controls.
+
+Decision:
+1. Additive D1 schema (migrations/0007_m3_mock_jobs.sql):
+   - m3_mock_approvals: exact content digest, draft version, actor ID, dueAt, expiresAt (dueAt + 15 min),
+     single-use consumed flag. Foreign keys to organization_memberships.
+   - m3_mock_jobs: unique idempotency key, unique approval ID, states (scheduled, simulated, canceled, blocked).
+   - m3_mock_audit: audit logging for approved, scheduled, simulated, canceled, blocked.
+2. M3MockStore contract (packages/data/src/m3-mock.ts):
+   - SHA-256 digest binds organizationId, draftId, version, caption, media: 'synthetic-photo-v1',
+     account: 'synthetic-account-v1', dueAt.
+   - Atomic enqueueing with duplicate-safe idempotency keys and single-use approval consumption (consumed=1).
+   - Daily rolling budget of 10 simulated jobs per organization enforced atomically in SQL.
+   - Strict owner-only role gating (role='owner', status='active'), failing closed for admins/members.
+   - Atomic simulated dispatch: marks blocked if draft changed, expired, or approver was revoked/demoted.
+   - Zero credential access: never queries instagram_credentials or decrypts tokens.
+   - Zero external network: pure in-Worker simulation; never invokes fetch or calls Meta.
+3. API routing (apps/mcp-server/src/api.ts, m3-routes.ts):
+   - Routes /api/organizations/:org/m3/:action guarded strictly by ['local', 'test'].includes(env.APP_ENV)
+     and loopback hostnames. Remote or non-local calls return HTTP 403.
+4. Sequencing assessment:
+   - Establishing approval and duplicate-safe execution contracts first provides a deterministic control boundary.
+   - Next slice must implement the media foundation (MediaStore / JPEG upload pipeline) before content
+     generation or composer integration.
+
+Consequences:
+- Complete, tested local rehearsal of approval -> queue -> simulate -> audit.
+- All existing M1/M2 functionality and tests preserved intact (68/68 passing).
+- Production and live staging remain untouched; live Instagram connection on staging remains unqueried and safe.

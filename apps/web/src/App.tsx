@@ -2,6 +2,7 @@ import { useAuth, SignIn, useClerk } from '@clerk/react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { EditorDialog, type EditorSpec } from './EditorDialog.tsx';
 import { ThemeToggle } from './theme.tsx';
+import { M3Simulation } from './M3Simulation.tsx';
 
 interface Organization { id: string; name: string; role: 'owner' | 'admin' | 'member' }
 interface Draft {
@@ -629,6 +630,8 @@ function Workspace() {
                     </article>
                   ))}
                 </div> : <div className="empty-panel">Your next idea belongs here. Create your first draft when inspiration arrives.</div>}
+                {selected?.role === 'owner' && ['localhost','127.0.0.1'].includes(window.location.hostname) &&
+                  <M3Simulation key={organizationId} org={organizationId} drafts={drafts} api={api} />}
               </>
             ) : section === 'members' ? (
               <>

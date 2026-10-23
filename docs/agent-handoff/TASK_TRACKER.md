@@ -1,10 +1,15 @@
 # Task tracker
 
-Checkpoint: H020 — 2026-10-23 (Asia/Calcutta)
+Checkpoint: H022 — 2026-10-23 (Asia/Calcutta)
 Maintainer: Antigravity; shared with GitHub Copilot and Codex. Status is scoped to each acceptance criterion.
 
 | ID | Task | Status | Dependencies / acceptance / evidence |
 | --- | --- | --- | --- |
+| M3-BRIEF | Prepare comprehensive M3 implementation brief for Astra | DONE | H021 Codex: docs/M3_IMPLEMENTATION_BRIEF.md delivered; M2/code findings, dated official-index/Meta collection checks, constraints/uncertainties, AI/media/approval/jobs/scheduling, security, budgets, lifecycle, phased acceptance. npm run check PASS 61/61 plus boundaries/typecheck/local builds; whitespace PASS. Documentation only; no live verification or deployment. |
+| M3-00 | Review M3 contracts and baseline | IN_PROGRESS | Astra reviews docs/M3_IMPLEMENTATION_BRIEF.md; agrees capability/grant verification, schema, approvals and job contracts; preserves connected account and local-only gates. |
+| M3-FOUNDATION | Local mock photo approval/job foundation | DONE | H022 Codex & Antigravity: additive migration 0007_m3_mock_jobs.sql, M3MockStore, exact SHA-256 preview binding, atomic deduplicated enqueue, simulated dispatch, owner gating, 10-job rolling daily limit, zero credential access, and responsive rehearsal UI panel. tests/m3-mock.test.ts PASS 7/7; scripts/ui-test.mjs PASS 16/16; npm run check PASS 68/68; smoke and staging dry-run PASS. Synthetic only; no live egress. |
+| M3-01..07 | Implement and verify the local M3 phases | NOT_STARTED | Individual dependencies and acceptance criteria are in the M3 brief; claim one stable phase ID at a time before implementation. Mocks do not establish live acceptance. |
+| M3-LIVE | Separately approved publishing activation | BLOCKED | Requires explicit owner approval after M3 local review, current Meta/dashboard evidence, verified grants, approved retrieval hosting and exact real test actions. No cloud work or real publishing authorized by H021. |
 | M2-505 | Implement mobile responsive UI for Instagram connection card and studio controls | DONE | H020 Antigravity: HEAD 4230d0b. Restructured connection card into `.connection-header` and `.connection-actions`. Verified viewports 320px, 375px, 390px, and 430px in both dark and light modes. Zero horizontal overflow (`scrollWidth <= innerWidth`), zero element overlaps (mark, copy, status pill, actions), and accessible button touch targets (42px height). Playwright regression suite added to `scripts/ui-test.mjs` (PASS 15/15); `npm run check` PASS 61/61; smoke PASS; staging prepare PASS. Local changes ready for combined deployment. |
 | M2-504 | Fix post-H019 Instagram profile HTTP 415 (`JSON required`) | IN_PROGRESS | H020 Copilot & Antigravity: committed in 4230d0b. Web `api()` sent no Content-Type on bodyless non-GET calls (profile, refresh, Instagram disconnect, member removal); Worker requires JSON on all non-GET. Fix: send `{}` as `application/json`. UI contract regression FAIL before / PASS after (15/15); route regression 415 vs 200; `npm run check` PASS 61/61; smoke and staging dry-run PASS. DONE requires owner-approved staging deploy showing the connected profile without 415. |
 | M2-503 | Diagnose post-H018 `authorization_code_exchange failed: invalid_response` | DONE | H019 Copilot (committed 25a29d0); owner reports the real staging Instagram connection now succeeds with an active token. Original evidence: Only the `access_token` or `user_id` check emitted that line. Reproduced in workerd: numeric 17-digit `user_id` (>2^53) rounded by JSON.parse and rejected. Fix (D016): exact source-digit preservation via reviver `context.source`, fixed per-branch diagnostic categories. Workerd H019 test FAIL before / PASS after; `npm run check` PASS 61/61; UI PASS 13/13; synthetic smoke PASS; staging dry-run PASS. |
@@ -159,3 +164,14 @@ Maintainer: Antigravity; shared with GitHub Copilot and Codex. Status is scoped 
   Refresh/Disconnect. Added Playwright responsive suite to `scripts/ui-test.mjs` verifying bounding box non-overlap in
   both light and dark modes. `npm run check` PASS 61/61, UI PASS 15/15, smoke and staging dry-run PASS. Changes uncommitted.
   No deployment, commit, credential, OAuth, D1 or connection change.
+- H021 (Codex, 2026-10-23): M3 implementation brief authored (docs/M3_IMPLEMENTATION_BRIEF.md). Outlined
+  phased local M3 roadmap: AI content generation, media library with validation pipeline, exact-digest
+  approval, simulated publishing jobs, durable scheduling, and eventual Meta live activation gates.
+  Document-only increment; npm run check PASS 61/61.
+
+- H022 (Codex & Antigravity, 2026-10-23): M3-FOUNDATION recovered and completed locally. Additive D1 migration
+  0007_m3_mock_jobs.sql (m3_mock_approvals, m3_mock_jobs, m3_mock_audit); M3MockStore with exact SHA-256
+  manifest preview binding, atomic deduplicated job enqueueing, single-use approval consumption, and
+  simulated dispatch. Enforced strict owner-only role gating, daily rolling budget limit (10 jobs), zero
+  fetch calls, and zero access to real Instagram credentials. Added .m3-rehearsal responsive CSS (zero overflow
+  on 320px–1440px). npm run check PASS 68/68; UI PASS 16/16; synthetic smoke PASS. All changes uncommitted.
