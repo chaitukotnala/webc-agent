@@ -51,7 +51,7 @@ export class MockOAuthTransactions {
     return item;
   }
 }
-export { CredentialCipher, hashOAuthState, newOAuthState } from './credentials.ts';
+export { CredentialCipher, hashOAuthState, newOAuthState, INSTAGRAM_BASIC_CIPHER_PURPOSE, INSTAGRAM_PUBLISHING_CIPHER_PURPOSE } from './credentials.ts';
 export { createInstagramBrowserProof, readInstagramBrowserProof, clearInstagramBrowserCookie,
   instagramCookieName, validateInstagramCallback, parseInstagramCallback, requireInstagramRedirect,
   instagramResultCookieName, clearInstagramCallbackResultCookie, sealInstagramCallbackResult,

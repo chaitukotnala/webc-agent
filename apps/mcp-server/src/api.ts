@@ -11,7 +11,9 @@ import {
   completeInstagramConnection, startInstagramConnection,
   listInstagramConnections, getInstagramConnectionStatus,
   refreshInstagramConnection, getInstagramProfile,
-  disconnectInstagramConnection
+  disconnectInstagramConnection,
+  startInstagramPublishingUpgrade, completeInstagramPublishingUpgrade,
+  getInstagramPublishingCapability
 } from './instagram-routes.ts';
 
 export interface ApiEnv extends MediaEnv { DB?: D1Database }
@@ -174,11 +176,28 @@ export async function handleApiRequest(
           if (method === 'DELETE')
             return await disconnectInstagramConnection(request, organizationId, connectionId, db, identity, setup.runtime, now);
         }
+        if (path.length === 6 && path[4] === 'publishing') {
+          if (path[5] === 'upgrade' && method === 'POST') {
+            const b = await body(request);
+            const connectionId = typeof b.connectionId === 'string' ? b.connectionId : '';
+            return await startInstagramPublishingUpgrade(request, { consent: b.consent }, organizationId, connectionId, db, identity, setup.runtime, now);
+          }
+          if (path[5] === 'callback' && method === 'POST')
+            return await completeInstagramPublishingUpgrade(request, await body(request), organizationId, db, identity, setup.runtime, now);
+          if (path[5] === 'capability' && method === 'GET') {
+            const connectionId = url.searchParams.get('connectionId') ?? '';
+            return await getInstagramPublishingCapability(request, organizationId, connectionId, db, identity, setup.runtime, now);
+          }
+        }
         if (path.length === 7 && path[4] === 'connections') {
           const connectionId = path[5]!;
           const action = path[6]!;
           if (action === 'status' && method === 'GET')
             return await getInstagramConnectionStatus(request, organizationId, connectionId, db, identity, setup.runtime, now);
+          if (action === 'capability' && method === 'GET')
+            return await getInstagramPublishingCapability(request, organizationId, connectionId, db, identity, setup.runtime, now);
+          if (action === 'upgrade' && method === 'POST')
+            return await startInstagramPublishingUpgrade(request, await body(request), organizationId, connectionId, db, identity, setup.runtime, now);
           if (action === 'refresh' && method === 'POST')
             return await refreshInstagramConnection(request, organizationId, connectionId, db, identity, setup.runtime, now);
           if (action === 'profile' && method === 'POST')

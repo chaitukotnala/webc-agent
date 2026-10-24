@@ -98,6 +98,56 @@ export async function completeInstagramConnection(request: Request, input: Recor
   }
 }
 
+export async function startInstagramPublishingUpgrade(request: Request, input: Record<string, unknown>, org: string,
+  connectionId: string, db: D1Database, identity: Identity, runtime: InstagramRuntime, now: () => number): Promise<Response> {
+  requireAppOrigin(request, runtime);
+  if (!connectionId || typeof connectionId !== 'string') throw new HttpError(400, 'Invalid request');
+  if (Object.keys(input).length !== 1 || !Object.hasOwn(input, 'consent')) throw new HttpError(400, 'Invalid request');
+  const { authorizationUrl, headers } = await service(db, identity, runtime, now).beginPublishingUpgrade(org, connectionId, input.consent);
+  for (const [key, value] of sensitiveHeaders()) if (!headers.has(key)) headers.set(key, value);
+  headers.set('content-type', 'application/json');
+  return new Response(JSON.stringify({ authorizationUrl }), { status: 201, headers });
+}
+
+export async function completeInstagramPublishingUpgrade(request: Request, input: Record<string, unknown>, org: string,
+  db: D1Database, identity: Identity, runtime: InstagramRuntime, now: () => number): Promise<Response> {
+  requireAppOrigin(request, runtime);
+  const state = input.state;
+  if (Object.keys(input).length !== 1 || typeof state !== 'string') throw new HttpError(400, 'Invalid request');
+  try { instagramCookieName(state); } catch { throw new HttpError(400, 'Invalid request'); }
+  const headers = sensitiveHeaders();
+  headers.set('content-type', 'application/json');
+  headers.append('set-cookie', clearInstagramBrowserCookie(state));
+  headers.append('set-cookie', clearInstagramCallbackResultCookie(state));
+  const cookieHeader = request.headers.get('cookie');
+  try {
+    let callback;
+    try { callback = await readInstagramCallbackResult(runtime.cipher, cookieHeader, state, now()); }
+    catch { throw new HttpError(400, 'Invalid Instagram callback'); }
+    const grant = await service(db, identity, runtime, now).completePublishingUpgrade(org, callback, cookieHeader);
+    return new Response(JSON.stringify({ grant }), { status: 201, headers });
+  } catch (error) {
+    console.error(`[Instagram Publishing] completion failed: ${safeDiagnostic(error)}`);
+    const [status, message] = error instanceof HttpError ? [error.status, error.message]
+      : error instanceof AccessDenied ? [403, 'Forbidden'] : [502, 'Instagram publishing upgrade failed'];
+    return new Response(JSON.stringify({ error: message }), { status, headers });
+  }
+}
+
+export async function getInstagramPublishingCapability(request: Request, org: string, connectionId: string,
+  db: D1Database, identity: Identity, runtime: InstagramRuntime, now: () => number): Promise<Response> {
+  requireAppOrigin(request, runtime);
+  if (!connectionId || typeof connectionId !== 'string') throw new HttpError(400, 'Connection ID required');
+  try {
+    const capability = await service(db, identity, runtime, now).publishingCapability(org, connectionId);
+    const headers = sensitiveHeaders();
+    headers.set('content-type', 'application/json');
+    return new Response(JSON.stringify({ capability }), { status: 200, headers });
+  } catch (error) {
+    return toErrorResponse(error, 'Publishing capability unavailable');
+  }
+}
+
 export async function listInstagramConnections(request: Request, org: string,
   db: D1Database, identity: Identity, runtime: InstagramRuntime, now: () => number): Promise<Response> {
   requireAppOrigin(request, runtime);

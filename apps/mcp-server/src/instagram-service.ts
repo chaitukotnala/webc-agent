@@ -1,8 +1,9 @@
-import { InstagramStore, type InstagramLifecycle } from '@aiwebc/data';
+import { InstagramStore, type InstagramLifecycle, type InstagramPublishingCapability } from '@aiwebc/data';
 import { HttpError } from '@aiwebc/identity';
 import { CredentialCipher, hashOAuthState, newOAuthState, createInstagramBrowserProof,
-  readInstagramBrowserProof, validateInstagramCallback, requireInstagramRedirect, hashInstagramUserId } from '@aiwebc/security';
-import type { InstagramReadAdapter, InstagramProfile } from '@aiwebc/integrations';
+  readInstagramBrowserProof, validateInstagramCallback, requireInstagramRedirect, hashInstagramUserId,
+  INSTAGRAM_PUBLISHING_CIPHER_PURPOSE } from '@aiwebc/security';
+import { type InstagramReadAdapter, type InstagramProfile, type InstagramPublishAdapter, InstagramProviderError } from '@aiwebc/integrations';
 
 /** Stored expiry ends 10 minutes early: local receipt time is later than the provider's issuance. */
 export const INSTAGRAM_EXPIRY_MARGIN_MS = 10 * 60_000;
@@ -13,7 +14,8 @@ export type InstagramCompletionStage =
   | 'provider_user_id_validation'
   | 'long_lived_token_exchange'
   | 'credential_encryption'
-  | 'credential_storage';
+  | 'credential_storage'
+  | 'profile_read';
 
 export class InstagramCompletionFailure extends Error {
   readonly stage: InstagramCompletionStage;
@@ -126,5 +128,147 @@ export class InstagramService {
   async disconnect(org: string, id: string): Promise<void> {
     await this.#store.disconnect(org, id);
     // Local destruction only: provider-side revocation remains an explicit M2 gate.
+  }
+  async beginPublishingUpgrade(org: string, connectionId: string, consent: unknown): Promise<{ authorizationUrl: string; headers: Headers }> {
+    if (consent !== 'publishing-v1') throw new HttpError(400, 'Explicit publishing consent required');
+    const publishAdapter = this.#adapter as unknown as Partial<InstagramPublishAdapter>;
+    if (!publishAdapter.authorizePublishUrl) throw new HttpError(503, 'Publishing authorization unavailable');
+    await this.#store.reserve(org, this.#now(), connectionId);
+    const state = newOAuthState();
+    const authorizationUrl = publishAdapter.authorizePublishUrl(state);
+    const proof = createInstagramBrowserProof(state);
+    await this.#store.startPublishingUpgrade(
+      org,
+      connectionId,
+      await hashOAuthState(state),
+      this.#redirect,
+      this.#now(),
+      await hashOAuthState(proof.nonce)
+    );
+    return {
+      authorizationUrl,
+      headers: new Headers({
+        'set-cookie': proof.setCookie,
+        'cache-control': 'no-store',
+        'referrer-policy': 'no-referrer'
+      })
+    };
+  }
+  async completePublishingUpgrade(org: string, callback: unknown, cookieHeader: string | null): Promise<{ connectionId: string; status: 'verified'; accountType: string }> {
+    let input: ReturnType<typeof validateInstagramCallback>;
+    let browserNonce: string;
+    try {
+      input = validateInstagramCallback(callback);
+      browserNonce = readInstagramBrowserProof(cookieHeader, input.state);
+    } catch { throw new HttpError(400, 'Invalid Instagram callback'); }
+
+    const pending = await this.#store.consumePublishingUpgrade(
+      org,
+      await hashOAuthState(input.state),
+      this.#redirect,
+      this.#now(),
+      await hashOAuthState(browserNonce)
+    );
+
+    if (input.denied) throw new HttpError(400, 'Instagram connection cancelled');
+    if (!input.code) throw new HttpError(400, 'Missing authorization response');
+
+    const publishAdapter = this.#adapter as unknown as Partial<InstagramPublishAdapter>;
+    if (!publishAdapter.exchangePublish || !publishAdapter.profilePublish) {
+      throw new HttpError(503, 'Publishing authorization unavailable');
+    }
+
+    await this.#store.reserve(org, this.#now());
+    let grant: Awaited<ReturnType<InstagramPublishAdapter['exchangePublish']>>;
+    try {
+      grant = await publishAdapter.exchangePublish(input.code);
+    } catch (error) {
+      if (error instanceof InstagramProviderError && error.reason === 'missing_permission') {
+        await this.#store.recordPublishingFailure(org, pending, 'missing_permission', this.#now()).catch(() => undefined);
+        throw new HttpError(403, 'Required Instagram publishing permissions were not granted');
+      }
+      if (error instanceof HttpError) throw error;
+      throw new InstagramCompletionFailure('authorization_code_exchange');
+    }
+
+    let exchangeUserHash: string;
+    try {
+      exchangeUserHash = await hashInstagramUserId(grant.userId);
+    } catch {
+      throw new InstagramCompletionFailure('provider_user_id_validation');
+    }
+
+    // Account mismatch: user logged in as a different IG user on Meta
+    if (exchangeUserHash !== pending.provider_user_hash) {
+      throw new HttpError(409, 'Instagram account does not match connected account');
+    }
+
+    // Verify Business or Creator account type
+    await this.#store.reserve(org, this.#now(), pending.connection_id);
+    let profile: Awaited<ReturnType<InstagramPublishAdapter['profilePublish']>>;
+    try {
+      profile = await publishAdapter.profilePublish(grant.accessToken);
+    } catch (error) {
+      if (error instanceof InstagramProviderError && error.reason === 'account_type_ineligible') {
+        await this.#store.recordPublishingFailure(org, pending, 'identity_unverified', this.#now()).catch(() => undefined);
+        throw new HttpError(400, 'Instagram account must be a Business or Creator account');
+      }
+      if (error instanceof HttpError) throw error;
+      throw new InstagramCompletionFailure('profile_read');
+    }
+
+    if (profile.appScopedUserId !== grant.userId) throw new HttpError(409, 'Instagram account identity unverified');
+
+    // Upgrade to long-lived token
+    await this.#store.reserve(org, this.#now());
+    let token: Awaited<ReturnType<InstagramReadAdapter['longLived']>>;
+    try {
+      token = await this.#adapter.longLived(grant.accessToken);
+    } catch (error) {
+      if (error instanceof HttpError) throw error;
+      throw new InstagramCompletionFailure('long_lived_token_exchange');
+    }
+
+    const received = this.#now();
+    // The credential being stored must represent the same verified account after token exchange.
+    await this.#store.reserve(org, this.#now(), pending.connection_id);
+    let longProfile: Awaited<ReturnType<InstagramPublishAdapter['profilePublish']>>;
+    try { longProfile = await publishAdapter.profilePublish(token.accessToken); }
+    catch { throw new InstagramCompletionFailure('profile_read'); }
+    if (longProfile.appScopedUserId !== grant.userId || longProfile.userId !== profile.userId || longProfile.accountType !== profile.accountType)
+      throw new HttpError(409, 'Instagram account identity unverified');
+    let ciphertext: string;
+    try {
+      ciphertext = await this.#cipher.seal(org, pending.connection_id, token.accessToken, INSTAGRAM_PUBLISHING_CIPHER_PURPOSE);
+    } catch {
+      throw new InstagramCompletionFailure('credential_encryption');
+    }
+
+    try {
+      await this.#store.savePublishingGrant(
+        org,
+        pending,
+        exchangeUserHash,
+        grant,
+        profile,
+        ciphertext,
+        expiryFrom(received, token.expiresIn),
+        this.#now()
+      );
+    } catch (error) {
+      if (error instanceof HttpError) throw error;
+      throw new InstagramCompletionFailure('credential_storage');
+    }
+
+    return { connectionId: pending.connection_id, status: 'verified', accountType: profile.accountType };
+  }
+  async publishingCapability(org: string, connectionId: string): Promise<InstagramPublishingCapability> {
+    return this.#store.publishingCapability(org, connectionId, this.#now(), async (grant, expectedUserHash) => {
+      try {
+        if (!grant.app_scoped_user_id || !grant.ciphertext || await hashInstagramUserId(grant.app_scoped_user_id) !== expectedUserHash) return false;
+        const token = await this.#cipher.open(org, connectionId, grant.ciphertext, INSTAGRAM_PUBLISHING_CIPHER_PURPOSE);
+        return token.length > 0 && token.length <= 8192;
+      } catch { return false; }
+    });
   }
 }

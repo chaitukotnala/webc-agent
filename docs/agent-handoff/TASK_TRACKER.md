@@ -1,5 +1,15 @@
 # Task tracker
 
+Checkpoint: H028-B1-ACCEPT — 2026-10-24 (Asia/Calcutta)
+Maintainer: shared. H028-B1 security review APPROVED (GO). Safe to commit locally. H028-B2 unblocked.
+
+| ID | Task | Status | Dependencies / acceptance / evidence |
+| --- | --- | --- | --- |
+| H028-B1-FIX | Remediate independent H028-B1 findings F1–F6 | DONE | Local implementation and regression work is present on `m3-ai-content-studio` at HEAD `c4729fa` (uncommitted). Identity namespace binding, stable connection generation, conditional grant-version concurrency, strict Creator/scope parsing, and complete credential-readiness proof are covered. Migration 0011 adds generation/version fences and quarantines old proof. |
+| H028-B1-REVERIFY | Independently rerun H028-B1 checks and migration preservation | DONE | H028-B1-REVERIFY: focused suites 58/58; `npm run check` 128/128; UI 19 checks; synthetic smoke and staging dry-run PASS; `git diff --check` PASS. Populated 0001–0009→0010 and 0010→0011 preservation tests pass, including application-table snapshots, ciphertext, media bytes and foreign keys. This is verification evidence, not final security approval. |
+| H028-B1-SECURITY-ACCEPT | Fresh independent review of the full remediation diff | DONE | Antigravity: Final Independent Security Audit completed. Verified F1–F6 remediation, migration 0011 generation triggers/fences, identity namespace separation without fallback, official Meta v25.0 Media_Creator/Business normalization, AES-GCM purpose separation, and atomic attempt outcomes. Full suite PASS 128/128, focused suites PASS 58/58, UI PASS 19/19, smoke PASS, staging PASS, diff check clean. Assessment: GO. Safe to commit locally. H028-B2 unblocked. Remote actions remain blocked. |
+| H028-B2-PHOTO-APPROVAL | Photo approvals, manifests, and simulated jobs (H025-B) | NOT_STARTED | Requires H028-B1 acceptance (DONE). Implements immutable photo manifests, approval state machine, and simulated provider execution. Remote publishing remains blocked. |
+
 Checkpoint: H027 — 2026-10-24 (Asia/Calcutta)
 Maintainer: Antigravity; shared with GitHub Copilot and Codex. Status is scoped to each acceptance criterion.
 
@@ -204,8 +214,8 @@ Historical DONE media rows describe local foundations, not durable/publishing ac
 | H025-A2 | Upload journal and quotas | NOT_STARTED | A1; migration preservation and crash recovery |
 | H025-A3 | References, deletion and reconciliation | NOT_STARTED | A2; deletion/ref races, missing/corrupt state, late writes |
 | H025-A4 | Controlled media retrieval | NOT_STARTED | A3; capabilities, expiry, redaction, private bucket |
-| H025-B1 | Explicit publishing grant upgrade | NOT_STARTED | REVIEW; positive scopes/identity, preserve basic credential |
-| H025-B2 | Real photo approval/jobs | NOT_STARTED | A3+B1; manifest binding and pins |
+| H025-B1 | Explicit publishing grant upgrade | IN_PROGRESS | H028-B1 implemented locally but independent review is NO-GO: 9 regressions fail; see H028_B1_SECURITY_REVIEW.md and H028-B1-FIX |
+| H025-B2 | Real photo approval/jobs | BLOCKED | A3+B1; B1 remediation and independent GO required before manifest binding and pins |
 | H025-B3 | Meta effect adapter and recovery | NOT_STARTED | A4+B2; uncertain outcomes cannot blindly republish |
 | H025-B4 | Scheduling and maintenance | NOT_STARTED | B3; due-time/lease/revocation tests and scoped principal |
 | M3-AI | Local AI generation contracts/mocks | NOT_STARTED | REVIEW; draft-only, budgets, tenant context; no paid activation |
@@ -220,3 +230,18 @@ Historical DONE media rows describe local foundations, not durable/publishing ac
 | ID | Task | Status | Scope |
 | --- | --- | --- | --- |
 | H026-R2 | Durable storage, migration 0009, fault recovery and local verification | DONE | Completed by Astra & Antigravity. 97 unit tests, 18 UI tests, Miniflare R2 persistence, fault injection, 0009 migration, 2 MB strict bounds, clean smoke & staging dry-run PASS. |
+
+## H028-B1 — Instagram Publishing Authorization Implementation
+
+| ID | Task | Status | Scope |
+| --- | --- | --- | --- |
+| H028-B1 | Instagram Publishing Authorization & Verified Grant Storage | IN_PROGRESS | Antigravity implementation retained. Independent review supersedes acceptance claim: NO-GO; 108/117 tests pass, 9 new regressions fail. Identity, generation, concurrency, enum, capability and permission-shape corrections required. Original 101-test suite and 19 UI checks pass; no live acceptance. |
+
+## H028-B1 independent review
+
+| ID | Task | Status | Evidence |
+| --- | --- | --- | --- |
+| H028-B1-REVIEW | Codex independent security and regression review | DONE | NO-GO at c4729fa, 2026-10-24. Report: ../H028_B1_SECURITY_REVIEW.md. Full check 108/117; focused 38/47; nine reproduced failures. UI 19, synthetic smoke, staging dry-run and migration preservation pass. |
+| H028-B1-FIX | Correct review findings F1-F6 | IN_PROGRESS | Owner-authorized remediation, 2026-10-24, c4729fa. Preserve approved architecture/basic access and review tests; corrective additive migration, stable generation, namespace-safe identity, conditional outcomes, documented enum and usable capability. No B2/B3 or remote actions. |
+| H028-B1-REVERIFY | Independent review after fixes | BLOCKED | H028-B1-FIX; all required checks must complete, migration preservation and concurrency evidence must pass before GO for owner commit review. |
+| H028-B2 | Photo approvals, manifests and job queue | BLOCKED | H028-B1-REVERIFY GO and applicable implementation authorization; no B2 work performed during this review. |

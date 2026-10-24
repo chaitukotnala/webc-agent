@@ -1,13 +1,30 @@
 export const INSTAGRAM_SCOPE = 'instagram_business_basic' as const;
+export const INSTAGRAM_PUBLISHING_SCOPES = [
+  'instagram_business_basic',
+  'instagram_business_content_publish'
+] as const;
+export type InstagramAccountType = 'BUSINESS' | 'CREATOR';
 export interface InstagramConfig { appId: string; appSecret: string; redirectUri: string }
 export interface InstagramProfile { userId: string; username: string }
 export interface InstagramGrant { accessToken: string; scope: typeof INSTAGRAM_SCOPE; userId: string }
+export interface InstagramPublishGrant { accessToken: string; scopes: readonly string[]; userId: string }
+export interface InstagramPublishProfile { userId: string; appScopedUserId: string; username: string; accountType: InstagramAccountType }
 /** Long-lived token as returned by Meta; expiresIn is in seconds from the provider's response. */
 export interface InstagramLongLivedToken { accessToken: string; expiresIn: number }
 export const INSTAGRAM_MIN_EXPIRES_IN = 3600;
 export const INSTAGRAM_MAX_EXPIRES_IN = 61 * 86_400;
 type ProviderOperation = 'authorization_code_exchange' | 'long_lived_token_exchange' | 'token_refresh' | 'profile_read';
 class ProviderRequestFailure extends Error {}
+export class InstagramProviderError extends Error {
+  readonly reason: string;
+  readonly operation: ProviderOperation;
+  constructor(operation: ProviderOperation, reason: string, message: string) {
+    super(message);
+    this.name = 'Error';
+    this.operation = operation;
+    this.reason = reason;
+  }
+}
 export interface InstagramReadAdapter {
   authorizeUrl(state: string): string;
   exchange(code: string): Promise<InstagramGrant>;
@@ -16,10 +33,16 @@ export interface InstagramReadAdapter {
   profile(token: string): Promise<InstagramProfile>;
 }
 
+export interface InstagramPublishAdapter extends InstagramReadAdapter {
+  authorizePublishUrl(state: string): string;
+  exchangePublish(code: string): Promise<InstagramPublishGrant>;
+  profilePublish(token: string): Promise<InstagramPublishProfile>;
+}
+
 function invalidProviderResponse(operation: ProviderOperation, reason = 'invalid_response',
-  message = 'Provider request failed'): Error {
+  message = 'Provider request failed'): InstagramProviderError {
   console.error(`[Instagram Provider] ${operation} failed: ${reason}`);
-  return new Error(message);
+  return new InstagramProviderError(operation, reason, message);
 }
 
 class ProviderDiagnostic extends Error {
@@ -43,7 +66,7 @@ function instagramUserId(raw: unknown): { userId: string } | { reason: string } 
 }
 
 /** Fixed official endpoints; transport is injected explicitly. Not wired to live application routes. */
-export class MetaInstagramAdapter implements InstagramReadAdapter {
+export class MetaInstagramAdapter implements InstagramPublishAdapter {
   readonly #config: InstagramConfig;
   readonly #fetch: typeof fetch;
   constructor(config: InstagramConfig, transport: typeof fetch) {
@@ -59,6 +82,13 @@ export class MetaInstagramAdapter implements InstagramReadAdapter {
     const url = new URL('https://www.instagram.com/oauth/authorize');
     url.search = new URLSearchParams({ client_id: this.#config.appId, redirect_uri: this.#config.redirectUri,
       response_type: 'code', scope: INSTAGRAM_SCOPE, state, enable_fb_login: 'false' }).toString();
+    return url.href;
+  }
+  authorizePublishUrl(state: string): string {
+    if (!/^[\w-]{43}$/.test(state)) throw new Error('Invalid connection state');
+    const url = new URL('https://www.instagram.com/oauth/authorize');
+    url.search = new URLSearchParams({ client_id: this.#config.appId, redirect_uri: this.#config.redirectUri,
+      response_type: 'code', scope: INSTAGRAM_PUBLISHING_SCOPES.join(','), state, enable_fb_login: 'false' }).toString();
     return url.href;
   }
   async #request(url: string, init: RequestInit, operation: ProviderOperation): Promise<Record<string, unknown>> {
@@ -212,5 +242,57 @@ export class MetaInstagramAdapter implements InstagramReadAdapter {
     if (typeof result.username !== 'string' || !/^[\w.]{1,30}$/.test(result.username))
       throw invalidProviderResponse('profile_read', 'username_invalid', 'Invalid Instagram profile');
     return { userId: user.userId, username: result.username };
+  }
+  async exchangePublish(code: string): Promise<InstagramPublishGrant> {
+    if (!code || code.length > 4096) throw new Error('Invalid authorization response');
+    const body = new FormData();
+    for (const [key, value] of Object.entries({ client_id: this.#config.appId, client_secret: this.#config.appSecret,
+      grant_type: 'authorization_code', redirect_uri: this.#config.redirectUri, code })) body.set(key, value);
+    const response = await this.#request('https://api.instagram.com/oauth/access_token', {
+      method: 'POST',
+      body
+    }, 'authorization_code_exchange');
+    const candidate = Array.isArray(response.data) ? response.data[0] : response;
+    if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate))
+      throw invalidProviderResponse('authorization_code_exchange', 'grant_envelope_invalid', 'Invalid authorization response');
+    const grant = candidate as Record<string, unknown>;
+    const permissions: unknown = typeof grant.permissions === 'string'
+      ? grant.permissions.split(',').map(x => x.trim()) : grant.permissions;
+    if (!Array.isArray(permissions) || !permissions.length ||
+      !permissions.every((x): x is string => typeof x === 'string' && /^[a-z_]+$/.test(x)) ||
+      new Set(permissions).size !== permissions.length ||
+      !permissions.includes('instagram_business_basic') || !permissions.includes('instagram_business_content_publish')) {
+      throw invalidProviderResponse('authorization_code_exchange', 'missing_permission',
+        'Required Instagram publishing permissions were not granted');
+    }
+    if (typeof grant.access_token !== 'string' || !grant.access_token) {
+      throw invalidProviderResponse('authorization_code_exchange', 'access_token_missing', 'Invalid authorization response');
+    }
+    if (grant.access_token.length > 8192) {
+      throw invalidProviderResponse('authorization_code_exchange', 'access_token_too_long', 'Invalid authorization response');
+    }
+    const user = instagramUserId(grant.user_id);
+    if ('reason' in user) throw invalidProviderResponse('authorization_code_exchange', user.reason, 'Invalid authorization response');
+    return { accessToken: grant.access_token, scopes: permissions, userId: user.userId };
+  }
+  async profilePublish(token: string): Promise<InstagramPublishProfile> {
+    const response = await this.#request('https://graph.instagram.com/v25.0/me?fields=id,user_id,username,account_type',
+      { method: 'GET', headers: { authorization: 'Bearer ' + token } }, 'profile_read');
+    const candidate = Array.isArray(response.data) ? response.data[0] : response;
+    if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate))
+      throw invalidProviderResponse('profile_read', 'profile_envelope_invalid', 'Invalid Instagram profile');
+    const result = candidate as Record<string, unknown>;
+    const user = instagramUserId(result.user_id);
+    if ('reason' in user) throw invalidProviderResponse('profile_read', user.reason, 'Invalid Instagram profile');
+    const appUser = instagramUserId(result.id);
+    if ('reason' in appUser) throw invalidProviderResponse('profile_read', 'app_scoped_id_missing_or_invalid', 'Invalid Instagram profile');
+    if (typeof result.username !== 'string' || !/^[\w.]{1,30}$/.test(result.username))
+      throw invalidProviderResponse('profile_read', 'username_invalid', 'Invalid Instagram profile');
+    const rawAccountType = typeof result.account_type === 'string' ? result.account_type.trim().toUpperCase() : '';
+    if (rawAccountType !== 'BUSINESS' && rawAccountType !== 'MEDIA_CREATOR') {
+      throw invalidProviderResponse('profile_read', 'account_type_ineligible', 'Instagram account must be a Business or Creator account');
+    }
+    return { userId: user.userId, appScopedUserId: appUser.userId, username: result.username,
+      accountType: rawAccountType === 'MEDIA_CREATOR' ? 'CREATOR' : 'BUSINESS' };
   }
 }

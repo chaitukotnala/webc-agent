@@ -38,5 +38,7 @@ export interface ProviderAdapter {
   readonly provider: PreviewInput['provider'];
   preview(principal: Principal, input: PreviewInput): ReturnType<typeof previewPost>;
 }
-export { MetaInstagramAdapter, INSTAGRAM_SCOPE, INSTAGRAM_MIN_EXPIRES_IN, INSTAGRAM_MAX_EXPIRES_IN, type InstagramConfig,
-  type InstagramProfile, type InstagramReadAdapter, type InstagramLongLivedToken } from './instagram.ts';
+export { MetaInstagramAdapter, INSTAGRAM_SCOPE, INSTAGRAM_PUBLISHING_SCOPES, INSTAGRAM_MIN_EXPIRES_IN, INSTAGRAM_MAX_EXPIRES_IN,
+  InstagramProviderError, type InstagramConfig, type InstagramProfile, type InstagramReadAdapter,
+  type InstagramPublishAdapter, type InstagramLongLivedToken, type InstagramAccountType,
+  type InstagramPublishGrant, type InstagramPublishProfile } from './instagram.ts';
