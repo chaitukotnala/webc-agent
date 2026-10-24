@@ -7,17 +7,19 @@
  *    - Max upload file size: 2 MB (2,000,000 bytes).
  *    - Max dimensions: up to 4096 × 4096 px (supports high-res mobile photos including 1872 × 4096).
  *    - Min dimensions: 320 px width, 160 px height.
- *    - Max source pixel count: 8,388,608 pixels (decompression bomb protection, capped at 32 MB uncompressed).
+ *    - Max declared source pixel count: 8,388,608 pixels (not a full decoder memory guarantee).
  *    - Any mobile aspect ratio accepted; flags if transformation (crop/pad) is needed.
  *
  * 2. INSTAGRAM DERIVATIVE BOUNDS (Publishing Constraints & Storage):
  *    - JPEG format only (magic bytes 0xFF 0xD8 0xFF).
  *    - Maximum byte size: 2 MB (2,000,000 bytes).
  *    - Width: 320 px to 1440 px; Height: 160 px to 1800 px.
- *    - Aspect ratio: 4:5 (0.80) to 1.91:1 (1.91) (with 0.01 rounding tolerance: 0.79 to 1.92).
+ *    - Aspect ratio: 4:5 (0.80) to 1.91:1 (1.91), without publication-invalid tolerance.
  *    - Maximum derivative pixel count: 1440 × 1800 = 2,592,000 pixels.
  *    - EXIF / APP1 location and device metadata stripped.
- *    - Rejects active content, polyglots, HTML, SVG, and script tags across full buffer.
+ *    - Rejects known active-content signatures across the buffer.
+ * Structural validation only: not complete JPEG entropy decoding, malware detection or sRGB certification.
+ * Public/Meta retrieval remains unavailable until a bounded decoder/color pipeline is reviewed.
  */
 
 export class MediaValidationError extends Error {
@@ -78,8 +80,8 @@ export const MIN_DERIVATIVE_WIDTH = 320;
 export const MAX_DERIVATIVE_WIDTH = 1440;
 export const MIN_DERIVATIVE_HEIGHT = 160;
 export const MAX_DERIVATIVE_HEIGHT = 1800;
-export const MIN_INSTAGRAM_ASPECT_RATIO = 0.79; // 4:5 is 0.80
-export const MAX_INSTAGRAM_ASPECT_RATIO = 1.92; // 1.91:1 is 1.91
+export const MIN_INSTAGRAM_ASPECT_RATIO = 0.80;
+export const MAX_INSTAGRAM_ASPECT_RATIO = 1.91;
 export const MAX_DERIVATIVE_PIXELS = 1440 * 1800; // 2,592,000 pixels
 
 // Dangerous active-content signatures (polyglot protection)

@@ -184,3 +184,7 @@ export { InstagramStore, INSTAGRAM_REFRESH_MIN_AGE_MS, INSTAGRAM_REFRESH_LEASE_M
 export { M3MockStore, type MockJob } from './m3-mock.ts';
 export { MediaStore, MemoryMediaStorageAdapter, sharedMediaStorage, type MediaAssetRecord,
   type MediaUploadIntent, type MediaStorageAdapter } from './media-store.ts';
+export { type MediaLimits } from './media-store.ts';
+export { MediaIntegrityError, verifyMediaBytes, type DurableMediaStorage,
+  type ObjectIdentity, type ObjectReceipt, type CreateOutcome } from './media-storage.ts';
+export { R2MediaStorageAdapter } from './r2-media-storage.ts';

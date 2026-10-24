@@ -1,10 +1,13 @@
 # Task tracker
 
-Checkpoint: H024 — 2026-10-24 (Asia/Calcutta)
+Checkpoint: H027 — 2026-10-24 (Asia/Calcutta)
 Maintainer: Antigravity; shared with GitHub Copilot and Codex. Status is scoped to each acceptance criterion.
 
 | ID | Task | Status | Dependencies / acceptance / evidence |
 | --- | --- | --- | --- |
+| H027-AUDIT | Independent QA, security and regression audit of H026 (H025-A) | DONE | H027 Antigravity: complete independent audit of R2 durable storage, D1 journal, fault recovery, migration 0009, security boundaries, and UI regression. Confirmed 97 unit/Miniflare tests PASS, 29 focused durable media tests PASS, 19 UI checks PASS (including 1872x4096 mobile JPEG ingestion and interactive preview dialog), synthetic smoke PASS, staging dry-run PASS, clean git diff. Verified unsalted SHA-256 tenant key pseudonymization, post-await TOCTOU authorization re-check, fail-closed staging and retrieval gates. GO recommended for local H026 commit; remote deployment remains BLOCKED. |
+| H026-R2-MEDIA | Durable R2 media storage adapter, D1 journal, and fail-closed private operations (H025-A) | DONE | H026 Astra & Antigravity: DurableMediaStorage interface (createOnce, stat, readVerified, remove), R2MediaStorageAdapter (MEDIA_BUCKET binding, conditional writes, timeout bounding, SHA-256 read verification), MemoryMediaStorageAdapter for fixtures. Additive migration 0009_durable_media_operations.sql (media_object_operations journal, media_quota_reservations, media_operation_events, schema marker, 2 MB BEFORE INSERT/UPDATE triggers, safe legacy quarantine backfill). Atomic quota reservations (50 assets, 100 MB held bytes, 5 intents/actor, 10/org). Journal state machine recovering from lost R2 responses, uncommitted D1 crashes, expired leases, and late delayed PUTs. Reference-safe deletion with 7-day held quota and durable tombstones. Strict 2,000,000-byte bounds across browser, streaming ingress reader, intent allocator, validator, and DB triggers. Removed browser decode-error direct upload bypass. Structural-private validation labeling with publishEligible: false and zero capability URLs. Owner-only loopback maintenance (/media/recover) and non-disclosing operation status (/media/operations). Evidence: tests/media-durable.test.ts (14 Miniflare R2/restart/fault injection tests) PASS; tests/media.test.ts (15 tests) PASS; npm test PASS 97/97; scripts/ui-test.mjs PASS 18/18; npm run check PASS; node scripts/smoke-synthetic.mjs PASS; npm run staging:prepare PASS. Local verification only; zero remote cloud resources provisioned or modified. |
+| H025-GOV | Engineering standards and H025-A/B architecture contracts | DONE | Codex: playbook completed, parity synchronized, review + A/B proposals delivered, D024-D026 proposed; 80 tests, 17 UI checks, synthetic smoke and staging dry-run PASS. No feature implementation or remote mutations. |
 | M3-BRIEF | Prepare comprehensive M3 implementation brief for Astra | DONE | H021 Codex: docs/M3_IMPLEMENTATION_BRIEF.md delivered; M2/code findings, dated official-index/Meta collection checks, constraints/uncertainties, AI/media/approval/jobs/scheduling, security, budgets, lifecycle, phased acceptance. npm run check PASS 61/61 plus boundaries/typecheck/local builds; whitespace PASS. Documentation only; no live verification or deployment. |
 | M3-00 | Review M3 contracts and baseline | IN_PROGRESS | Astra reviews docs/M3_IMPLEMENTATION_BRIEF.md; agrees capability/grant verification, schema, approvals and job contracts; preserves connected account and local-only gates. |
 | M3-FOUNDATION | Local mock photo approval/job foundation | DONE | H022 Codex & Antigravity: additive migration 0007_m3_mock_jobs.sql, M3MockStore, exact SHA-256 preview binding, atomic deduplicated enqueue, simulated dispatch, owner gating, 10-job rolling daily limit, zero credential access, and responsive rehearsal UI panel. tests/m3-mock.test.ts PASS 7/7; scripts/ui-test.mjs PASS 16/16; npm run check PASS 68/68; smoke and staging dry-run PASS. Synthetic only; no live egress. |
@@ -188,3 +191,32 @@ Maintainer: Antigravity; shared with GitHub Copilot and Codex. Status is scoped 
   explicit warning banner. Verified M3 simulation endpoints (/m3/*) remain 403 in staging and UI is omitted. Prepared
   additive remote D1 migration and backup plan for 0007-0008. npm run check PASS 79/79, UI PASS 17/17, smoke PASS,
   staging prepare PASS, staging rehearsal migrations PASS. Local changes uncommitted. Ready for owner deployment review.
+
+## H025 implementation dependency plan (proposed, 2026-10-24)
+
+Historical DONE media rows describe local foundations, not durable/publishing acceptance. H025 code findings qualify earlier limit/security claims. Full acceptance criteria and dependencies: ../H025_ARCHITECTURE_REVIEW.md.
+
+| ID | Task | Status | Dependency / next action |
+| --- | --- | --- | --- |
+| H025-REVIEW | Owner/Astra design review | NOT_STARTED | Review playbook, R2 and Instagram contracts; record approval before implementation |
+| H025-PRE | Limit/validation/preview prerequisites | NOT_STARTED | H025-REVIEW; align 2 MB limits, strict ratio, bounded decoder strategy, real image fixtures |
+| H025-A1 | R2 adapter and mock faults | NOT_STARTED | PRE; immutable conditional writes, checksums, tenant boundaries |
+| H025-A2 | Upload journal and quotas | NOT_STARTED | A1; migration preservation and crash recovery |
+| H025-A3 | References, deletion and reconciliation | NOT_STARTED | A2; deletion/ref races, missing/corrupt state, late writes |
+| H025-A4 | Controlled media retrieval | NOT_STARTED | A3; capabilities, expiry, redaction, private bucket |
+| H025-B1 | Explicit publishing grant upgrade | NOT_STARTED | REVIEW; positive scopes/identity, preserve basic credential |
+| H025-B2 | Real photo approval/jobs | NOT_STARTED | A3+B1; manifest binding and pins |
+| H025-B3 | Meta effect adapter and recovery | NOT_STARTED | A4+B2; uncertain outcomes cannot blindly republish |
+| H025-B4 | Scheduling and maintenance | NOT_STARTED | B3; due-time/lease/revocation tests and scoped principal |
+| M3-AI | Local AI generation contracts/mocks | NOT_STARTED | REVIEW; draft-only, budgets, tenant context; no paid activation |
+| M3-INTEGRATION | Studio end-to-end local acceptance | NOT_STARTED | A/B/AI; final preview, accessibility, mobile and audit |
+| M3-STAGING | Controlled live acceptance | NOT_STARTED | Local acceptance + separate explicit owner approvals |
+| M3-CAROUSEL | Carousel capability | NOT_STARTED | Photo acceptance + format-specific design/limits |
+| M3-REELS | Reel capability | NOT_STARTED | Photo acceptance + video pipeline/rights/budget design |
+| M3-RELEASE | Milestone approval and rollout | NOT_STARTED | Applicable live criteria and review/access gates |
+
+## H026 — authorized H025-A implementation
+
+| ID | Task | Status | Scope |
+| --- | --- | --- | --- |
+| H026-R2 | Durable storage, migration 0009, fault recovery and local verification | DONE | Completed by Astra & Antigravity. 97 unit tests, 18 UI tests, Miniflare R2 persistence, fault injection, 0009 migration, 2 MB strict bounds, clean smoke & staging dry-run PASS. |

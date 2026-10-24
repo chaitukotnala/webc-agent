@@ -1,4 +1,6 @@
 import { localPrincipal } from '@aiwebc/security';
+import { MAX_UPLOAD_BYTES } from '@aiwebc/security';
+import type { MediaEnv } from './media-config.ts';
 import { authenticate, HttpError, type Identity } from '@aiwebc/identity';
 import type { D1Database } from '@cloudflare/workers-types';
 import { handleApiRequest } from './api.ts';
@@ -7,7 +9,7 @@ import { handleInstagramCallbackRedirect, handleInstagramProviderRequest, isInst
 import { createAuthenticatedHandler, createHandler } from './server.ts';
 import { stagingConfig, authorizeStaging, stagingHeaders, checkStagingIngress, type StagingEnv } from './staging.ts';
 
-export interface Env extends InstagramEnv, StagingEnv {
+export interface Env extends InstagramEnv, StagingEnv, MediaEnv {
   APP_ENV?: string;
   ALLOW_TEST_IDENTITY?: string;
   CLERK_JWT_KEY?: string;
@@ -23,7 +25,7 @@ const allowedOrigins = new Set([
   'http://localhost:5173'
 ]);
 const maxBodyBytes = 16_384;
-const maxMediaBytes = 8 * 1024 * 1024;
+const maxMediaBytes = MAX_UPLOAD_BYTES;
 
 function json(body: unknown, status: number, headers?: HeadersInit): Response {
   const responseHeaders = new Headers(headers);

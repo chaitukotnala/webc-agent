@@ -2,8 +2,6 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 
 export interface MediaAsset {
   id: string;
-  organization_id: string;
-  actor_id: string;
   filename: string;
   mime_type: 'image/jpeg';
   byte_size: number;
@@ -11,7 +9,6 @@ export interface MediaAsset {
   height: number;
   aspect_ratio: number;
   sha256_hash: string;
-  storage_key: string;
   status: 'quarantined' | 'ready' | 'deleted';
   created_at: number;
   updated_at: number;
@@ -275,17 +272,14 @@ export function MediaLibrary({ org, canManage, isOwner, api }: MediaLibraryProps
         image.src = objectUrl;
       });
     } catch {
-      // Decode fallback for synthetic test buffers in headless test runners
-      if (isJpeg) {
-        await uploadDerivativeBlob(file, file.name, 'direct JPEG');
-        return;
-      }
+      URL.revokeObjectURL(objectUrl);
       setError('Failed to decode image. The file may be corrupt or not a valid image format.');
       return;
     }
 
     const srcWidth = img.naturalWidth || img.width;
     const srcHeight = img.naturalHeight || img.height;
+    URL.revokeObjectURL(objectUrl);
 
     // Verify bounds against decompression bomb and excessive dimensions
     const totalPixels = srcWidth * srcHeight;
@@ -305,7 +299,7 @@ export function MediaLibrary({ org, canManage, isOwner, api }: MediaLibraryProps
     const aspectRatio = srcWidth / srcHeight;
 
     // Check if aspect ratio is unsupported for Instagram feed (outside 4:5 [0.80] to 1.91:1)
-    if (aspectRatio < 0.79 || aspectRatio > 1.92) {
+    if (aspectRatio < 0.80 || aspectRatio > 1.91) {
       // NEVER CROP SILENTLY: Open the transformation preview dialog for user confirmation
       setPendingTransform({
         file,
@@ -400,7 +394,7 @@ export function MediaLibrary({ org, canManage, isOwner, api }: MediaLibraryProps
       </div>
 
       <p className="section-copy">
-        Instagram-ready media: JPEG, PNG, or WebP (supports mobile photos up to 1872 × 4096 px, max 2 MB).
+        Private media library: JPEG, PNG, or WebP (supports mobile photos up to 1872 × 4096 px, max 2 MB).
         Images are transformed to Instagram-compliant JPEG derivatives (320px–1440px wide, 4:5 to 1.91:1 ratio) with explicit user preview and confirmation.
         EXIF, GPS, and device metadata are stripped automatically upon upload for privacy.
       </p>

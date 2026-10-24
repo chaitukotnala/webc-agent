@@ -81,7 +81,7 @@ try {
     ] };
     else if (path.includes('/media')) {
       if (path.endsWith('/intent') && method === 'POST') {
-        result = { intent: { id: 'intent-synth-1', maxBytes: 8388608, expectedMime: 'image/jpeg', expiresAt: Date.now() + 900000 } };
+        result = { intent: { id: 'intent-synth-1', maxBytes: 2000000, expectedMime: 'image/jpeg', expiresAt: Date.now() + 900000 } };
       } else if (path.includes('/upload') && method === 'POST') {
         const filename = url.searchParams.get('filename') || 'launch_banner.jpg';
         const newAsset = {
@@ -92,8 +92,8 @@ try {
           mime_type: 'image/jpeg',
           byte_size: 15420,
           width: 1080,
-          height: 1080,
-          aspect_ratio: 1.0,
+          height: filename.includes('mobile') ? 1350 : 1080,
+          aspect_ratio: filename.includes('mobile') ? 0.8 : 1.0,
           sha256_hash: 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90',
           storage_key: 'org-studio/asset-synth-1.jpg',
           status: 'ready',
@@ -409,14 +409,27 @@ try {
   await page.getByRole('heading', { name: 'Media library', exact: true }).waitFor();
   await page.getByText('Your media library is empty.').waitFor();
 
-  // Upload synthetic JPEG
+  const corruptChooserPromise = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Upload photo', exact: true }).click();
+  const corruptChooser = await corruptChooserPromise;
+  await corruptChooser.setFiles({name:'corrupt.jpg',mimeType:'image/jpeg',buffer:Buffer.from([0xff,0xd8,0xff,0xd9])});
+  await page.getByText('Failed to decode image. The file may be corrupt or not a valid image format.').waitFor();
+  assert.equal(mediaAssets.length,0);
+  check('Corrupt JPEG is rejected before upload without a decode-error bypass');
+
+  // Browser-generated real JPEG, with no production decode-error bypass.
+  const jpegFixture = await page.evaluate(() => {
+    const canvas = document.createElement('canvas'); canvas.width=1080; canvas.height=1080;
+    const context = canvas.getContext('2d'); context.fillStyle='#225588'; context.fillRect(0,0,1080,1080);
+    return canvas.toDataURL('image/jpeg').split(',')[1];
+  });
   const fileChooserPromise = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Upload photo', exact: true }).click();
   const fileChooser = await fileChooserPromise;
   await fileChooser.setFiles({
     name: 'launch_banner.jpg',
     mimeType: 'image/jpeg',
-    buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0xff, 0xd9])
+    buffer: Buffer.from(jpegFixture,'base64')
   });
 
   await page.getByText('uploaded successfully. EXIF stripped, dimensions verified.', { exact: false }).waitFor();
@@ -438,6 +451,57 @@ try {
   await page.getByRole('button', { name: 'Confirm delete', exact: true }).click();
   await page.getByText('was deleted.', { exact: false }).waitFor();
   await page.getByText('Your media library is empty.').waitFor();
+
+  // High-resolution mobile photo ingestion (1872x4096) with non-silent Crop & Fit preview dialog
+  const mobileJpegFixture = await page.evaluate(() => {
+    const canvas = document.createElement('canvas'); canvas.width = 1872; canvas.height = 4096;
+    const context = canvas.getContext('2d'); context.fillStyle = '#cc5500'; context.fillRect(0, 0, 1872, 4096);
+    return canvas.toDataURL('image/jpeg', 0.7).split(',')[1];
+  });
+  const mobileChooserPromise = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Upload photo', exact: true }).click();
+  const mobileChooser = await mobileChooserPromise;
+  await mobileChooser.setFiles({
+    name: 'mobile_1872x4096.jpg',
+    mimeType: 'image/jpeg',
+    buffer: Buffer.from(mobileJpegFixture, 'base64')
+  });
+
+  // Verify transformation dialog opens and displays correct metrics
+  const transformDialog = page.getByRole('dialog', { name: 'Adapt photo for Instagram' });
+  await transformDialog.waitFor();
+  await page.getByText('Your photo (1872 × 4096 px, ratio 0.46:1)', { exact: false }).waitFor();
+
+  // Test selecting Fit with padding
+  await page.getByText('Fit with padding (No Crop)').click();
+  // Test selecting Crop to 4:5
+  await page.getByText('Crop to 4:5 (Full-bleed Portrait)').click();
+  // Test crop alignment controls
+  await page.getByRole('button', { name: 'Top', exact: true }).click();
+  await page.getByRole('button', { name: 'Center', exact: true }).click();
+
+  // Responsive check for Transformation Dialog at mobile widths
+  for (const width of [320, 375, 390, 430]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(50);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true,
+      `Horizontal overflow detected at ${width}px in Transformation Dialog`);
+  }
+  await page.setViewportSize({ width: 1440, height: 1100 });
+
+  // Approve & Upload derivative
+  await page.getByRole('button', { name: 'Approve & Upload Derivative' }).click();
+  await transformDialog.waitFor({ state: 'hidden' });
+  await page.getByText('uploaded successfully.', { exact: false }).waitFor();
+  await page.getByRole('heading', { name: 'mobile_1872x4096.jpg' }).waitFor();
+  await page.getByRole('article').getByText('1080 × 1350 px').waitFor();
+
+  // Delete mobile photo
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm delete', exact: true }).click();
+  await page.getByText('was deleted.', { exact: false }).waitFor();
+  await page.getByText('Your media library is empty.').waitFor();
+  check('High-resolution mobile photo (1872x4096) triggers interactive preview dialog, responsive controls, and uploads approved derivative');
 
   // Return to workspace
   await page.getByRole('button', { name: 'Workspace', exact: true }).click();

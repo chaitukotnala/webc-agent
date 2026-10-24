@@ -4,6 +4,7 @@ import { HttpError, type Identity } from '@aiwebc/identity';
 import { listMockConnections, previewPost } from '@aiwebc/integrations';
 import { handleM3 } from './m3-routes.ts';
 import { handleMedia } from './media-routes.ts';
+import { mediaStorageConfig, type MediaEnv } from './media-config.ts';
 import type { D1Database } from '@cloudflare/workers-types';
 import type { InstagramSetup } from './instagram-config.ts';
 import {
@@ -13,7 +14,7 @@ import {
   disconnectInstagramConnection
 } from './instagram-routes.ts';
 
-export interface ApiEnv { DB?: D1Database; APP_ENV?: string }
+export interface ApiEnv extends MediaEnv { DB?: D1Database }
 export interface ApiOptions {
   instagram?: InstagramSetup;
   mediaStorage?: MediaStorageAdapter;
@@ -108,8 +109,11 @@ export async function handleApiRequest(
     }
 
     if (path.length >= 4 && path[3] === 'media') {
+      const media = mediaStorageConfig(env, options.mediaStorage);
       return await handleMedia(request, url, db, identity, organizationId, path.slice(4), {
         ...options,
+        mediaStorage: media.storage,
+        storageAvailable: media.available,
         appEnv: env.APP_ENV
       });
     }

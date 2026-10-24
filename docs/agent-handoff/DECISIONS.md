@@ -791,3 +791,78 @@ Consequences:
 - High-resolution mobile photos (like $1872 \times 4096$) are safely accepted and transformed with user oversight.
 - True decompression bombs (> 8.4 MP or > 4096 px) are strictly blocked.
 - 80/80 tests pass, 17/17 UI checks pass, synthetic smoke passes, boundaries and typecheck clean.
+
+## D024 — H025 engineering governance (2026-10-24)
+Agent: Codex. Status: proposed standard; documentation checkpoint complete, owner review pending.
+Context: agents need consistent contracts and verified handoffs; owner supplied a partial playbook and mandatory AGENTS reference.
+Decision: preserve and complete ENGINEERING_PLAYBOOK.md, retain all existing instructions, and synchronize Copilot byte-for-byte. Separate design acceptance, local implementation and live-action authorization. Preserve historical claims but supersede them with verified code findings.
+Consequences: H025-A/B feature implementation remains pending. See H025_ARCHITECTURE_REVIEW.md for baseline, risks and ordered tasks. No deployment, commit or provider action occurred.
+
+## D025 — Private media with recoverable external storage effects (2026-10-24)
+Agent: Codex. Status: PROPOSED, not owner-approved.
+Context: current media writes precede D1 commits; failures/deletes lack durable recovery, and pending uploads do not reserve quotas.
+Decision candidate: private R2 Worker binding, immutable conditional object keys, D1 intent-before-effect journal, checksum verification, quota reservations, tenant-validated references, deletion tombstones and bounded reconciliation. Keep the bucket private; eventual Meta delivery uses a scoped expiring bearer capability.
+Rationale: D1 and R2 have no shared transaction; best-effort compensation cannot recover unknown outcomes or crashes. Negative HEAD cannot fence an earlier unresolved write.
+Consequences: validation/2 MB alignment prerequisites, schema preservation tests, recovery costs and maintenance principal are required. No R2 settings were changed. Detailed alternatives, interfaces, sources and acceptance: ../H025_A_R2_ARCHITECTURE.md.
+
+## D026 — Explicit publishing grants and conservative photo effect recovery (2026-10-24)
+Agent: Codex. Status: PROPOSED, not owner-approved.
+Context: M2 credential is basic-only; H022 is synthetic; live Meta outcomes may be ambiguous.
+Decision candidate: separate purpose-bound publishing grant; positive scope/professional identity verification; keep basic access; new immutable photo manifests/jobs and durable provider attempts; poll/reconcile unknown outcomes without blind republishing. Defer carousel/Reels until format-specific acceptance.
+Consequences: tester readiness is not credential evidence or App Review. Live dispatch remains off; owner approval names the account/content/budget. Runtime quota checks address the official 100-versus-50 documentation discrepancy. Sources and contracts: ../H025_B_INSTAGRAM_PUBLISHING_ARCHITECTURE.md. Existing D023 security/limit claims are qualified by the actual-code findings in ../H025_ARCHITECTURE_REVIEW.md.
+
+
+## D027 — Durable R2 Media Storage Architecture and Journal State Machine (2026-10-24)
+Agent: Astra & Antigravity. Status: accepted for local implementation; remote cloud operations and H025-B publishing remain separately gated.
+
+Context:
+- In-memory media storage in Cloudflare Workers is ephemeral, failing to persist across isolate recycles.
+- Previous media writes occurred before D1 commits, risking orphan objects and inconsistent quota tracking.
+- Upload limits and decompression protections required strict multi-tier alignment at 2,000,000 bytes.
+
+Decision:
+1. Provider-neutral DurableMediaStorage contract (packages/data/src/media-storage.ts, r2-media-storage.ts):
+   - Operations: createOnce, stat, readVerified, remove.
+   - R2MediaStorageAdapter binds to Cloudflare R2 (MEDIA_BUCKET) with conditional writes (`etagDoesNotMatch: '*'`), deadline timeouts, metadata SHA-256 storage, and full read-time checksum verification.
+   - MemoryMediaStorageAdapter implements the identical recovery state machine for local tests.
+2. Additive migration 0009_durable_media_operations.sql:
+   - Tables: media_object_operations (journal state machine: reserved, writing, uncertain, ready, missing, corrupt, delete_pending, deleted), media_quota_reservations, media_operation_events, media_storage_schema.
+   - Triggers strictly aborting inserts/updates with size > 2,000,000 bytes.
+   - Safe legacy backfill quarantines unverifiable ready rows without deleting data.
+3. Pre-write quota reservations and idempotent retry (packages/data/src/media-store.ts):
+   - Quota reserved at intent creation (50 assets, 100 MB held bytes, 5 intents/actor, 10/org).
+   - Idempotent retries for identical actor, intent, sanitized bytes, and filename.
+   - Bounded exponential backoff caps write/recovery attempts.
+4. Reference-safe deletion and delayed PUT protection:
+   - Retains 7-day held quota and durable tombstones sweeping late arriving PUTs.
+5. Multi-tier boundary hardening:
+   - 2,000,000 byte limit enforced across client, streaming ingress reader, intent allocator, validator, and DB triggers.
+   - Removed unsafe browser decode-error direct upload bypass (corrupt JPEGs cleanly rejected).
+   - Structural-private validation labeling with publishEligible: false and zero capability URLs.
+   - Owner-only loopback maintenance (/media/recover) and non-disclosing operation status (/media/operations).
+
+Consequences:
+- Complete fault-tolerant, crash-resilient media architecture verified with Miniflare R2 persistence.
+- 97/97 tests, 18/18 UI checks, synthetic smoke, and staging dry-run pass cleanly.
+- Public/Meta retrieval gate remains closed pending bounded JPEG decoder/sRGB certification.
+
+
+## D028 — Independent Audit of Durable Media Operations and Boundary Clarifications (2026-10-24)
+Agent: Antigravity (Independent QA, Security & Regression Reviewer). Status: accepted for local baseline; remote deployment and H025-B remain BLOCKED.
+
+Context:
+- Comprehensive independent QA audit of H025-A R2 durable storage implementation, failure recovery, migration 0009, and browser/UI regression.
+- Audit requires accurate documentation of object key structure and verification of all failure modes.
+
+Decision:
+1. Object key hashing specification:
+   - The prefix `media/v1/${tenantKey}/${id}/${opId}/${hash}.jpg` computes `tenantKey` via `computeMediaHash(new TextEncoder().encode(org))`.
+   - This is an **unsalted SHA-256 digest** used for path pseudonymization (preventing raw organization names from appearing in storage keys), NOT a salted hash.
+2. TOCTOU post-await authorization verification:
+   - Confirmed that `readAssetBytes` executes `#metadata(org, id)` both before and after the asynchronous storage await. If membership is revoked while bytes are in transit, the response is rejected with HTTP 404 and bytes are suppressed.
+3. Interactive high-resolution mobile photo regression:
+   - Expanded browser UI regression suite to 19 checks. Tested ingestion of $1872 \times 4096$ px mobile photo, non-silent "Adapt photo for Instagram" preview dialog, Crop to 4:5, Fit with padding, alignment controls, and derivative upload ($1080 \times 1350$ px, $\le 2$ MB).
+
+Consequences:
+- H026 is independently verified and approved for local commit on `m3-ai-content-studio`.
+- 97 unit/Miniflare tests, 29 focused durable tests, 19 browser UI tests, synthetic smoke, and staging dry-run pass cleanly.

@@ -13,7 +13,8 @@ const config = JSON.parse(await readFile(configPath, 'utf8'));
 // Reject secret fields before Wrangler can print binding values, including in the ignored owner copy.
 const publicVars = new Set(['APP_ENV', 'APP_ORIGIN', 'CLERK_AUDIENCE', 'CLERK_ISSUER',
   'STAGING_ALLOWED_USER_IDS', 'INSTAGRAM_OAUTH_ENABLED', 'INSTAGRAM_CALLBACKS_ENABLED',
-  'INSTAGRAM_CALLBACK_ID_MODE', 'INSTAGRAM_REDIRECT_URI', 'INSTAGRAM_CREDENTIAL_KEY_ID', 'INSTAGRAM_APP_ID']);
+  'INSTAGRAM_CALLBACK_ID_MODE', 'INSTAGRAM_REDIRECT_URI', 'INSTAGRAM_CREDENTIAL_KEY_ID', 'INSTAGRAM_APP_ID',
+  'MEDIA_STORAGE_MODE', 'MEDIA_UPLOADS_ENABLED']);
 assert.ok(Object.keys(config.vars ?? {}).every(name => publicVars.has(name)),
   'Only the documented public staging variables are permitted; use the approved secret store for secrets');
 assert.equal(config.name, 'webc-agent-staging');
@@ -27,6 +28,11 @@ assert.equal(config.d1_databases[0].database_name, 'webc-agent-staging');
 assert.equal(config.vars.INSTAGRAM_OAUTH_ENABLED, 'false', 'Build with OAuth disabled; activation is a separate approval');
 assert.equal(config.vars.INSTAGRAM_CALLBACKS_ENABLED, 'false');
 assert.equal(config.vars.INSTAGRAM_CALLBACK_ID_MODE, 'observe');
+assert.notEqual(config.vars.MEDIA_UPLOADS_ENABLED, 'true', 'Build with durable uploads disabled; activation requires separate approval');
+if (config.vars.MEDIA_STORAGE_MODE !== undefined)
+  assert.ok(['disabled','memory','r2'].includes(config.vars.MEDIA_STORAGE_MODE));
+if (config.r2_buckets !== undefined) assert.deepEqual(config.r2_buckets,
+  [{ binding: 'MEDIA_BUCKET', bucket_name: 'webc-agent-staging-media' }], 'Only the documented private staging media binding is permitted');
 const origin = new URL(config.vars.APP_ORIGIN).origin;
 assert.equal(origin, config.vars.APP_ORIGIN);
 assert.ok(origin.startsWith('https://'));

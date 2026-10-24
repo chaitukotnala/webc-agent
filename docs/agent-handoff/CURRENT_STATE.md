@@ -1,3 +1,164 @@
+# Current state — H027 Independent Verification & Audit of H026 (H025-A)
+
+Date: 2026-10-24 (Asia/Calcutta). Agent: Antigravity (Independent QA, Security & Regression Reviewer).
+Status: H027 audit and independent verification DONE; H026 approved for local commit. Remote actions/H025-B remain BLOCKED.
+Repository: C:\my apps\AIwebC\webc-agent
+Verified branch: m3-ai-content-studio
+HEAD: 0eb130813e400b87cad8c63afd256bcc459a9901
+Remote tracking: up to date with origin/m3-ai-content-studio.
+
+## Independent verification findings & audit
+
+- **Task 1: Durable R2 Storage & Recovery Verified:**
+  - Valid JPEG upload, retrieval, and deletion verified end-to-end with checksum matching.
+  - Strict 2,000,000-byte upload limit verified at browser, streaming ingress reader, intent allocator, validator, and DB triggers.
+  - Full application restart tested in Miniflare: D1 journal states (`reserved`, `writing`, `uncertain`, `ready`) and private R2 bytes persist across isolate recycles.
+  - Fault injection confirmed: D1 batch failure before write prevents physical R2 PUT (zero orphaned objects); D1 commit failure after R2 PUT leaves recoverable `uncertain` intent; restart and cleanup reconciles existing object without re-uploading.
+  - Lost response and retry handling verified: same actor + intent + sanitized bytes + filename returns stable asset idempotently.
+  - Late delayed PUT arrivals after deletion are swept by durable tombstones and 7-day held quota reservations.
+  - Corrupted or missing objects are automatically quarantined and omitted from ready lists.
+  - Concurrent uploads atomically reserve quota (50 assets, 100 MB, 5 intents/actor, 10/org); reference pins prevent deletion with 409.
+- **Task 2: Security & Boundary Audit:**
+  - Cross-tenant access strictly denied at all query gates; foreign draft pins rejected.
+  - Post-await TOCTOU authorization re-checked: live membership revocation during async storage reads immediately suppresses bytes.
+  - Storage keys and internal identifiers are stripped from client DTOs (`publicAsset()`); owner operations diagnostics omit storage keys and lease tokens.
+  - Clarified object-key hashing: tenant key is an **unsalted SHA-256** digest (`computeMediaHash(encode(org))`) used for path pseudonymization without a secret salt.
+  - Recovery route `POST /media/recover` is strictly restricted to authenticated owners on loopback hosts (`127.0.0.1`/`localhost`) in local/test modes.
+  - Staging gate fails closed (`503`) when durable storage or schema marker is unavailable; `publishEligible: false` and zero capability URLs protect unvalidated public retrieval.
+- **Task 3: Migration 0009 Review:**
+  - Migration `0009_durable_media_operations.sql` cleanly applies over `0001–0008` without foreign key violations (`PRAGMA foreign_key_check` = 0).
+  - Preserves M1 users/organizations, M2 Instagram credentials, H022 mock jobs/approvals, and H023 media records.
+  - Safely backfills legacy `ready` rows to `quarantined` to prevent unverified legacy in-memory bytes from being treated as durable R2 objects without data loss.
+- **Task 4: Browser & UI Regression:**
+  - Verified owner's supported high-resolution mobile JPEG (1872 × 4096 px = 7.67 MP) ingestion in Playwright.
+  - Verified interactive "Adapt photo for Instagram" preview dialog (`.transform-dialog`), exercising Crop to 4:5, Fit with padding, alignment controls, live visual canvas preview, and explicit approval.
+  - Verified clean card display, EXIF stripping badge ("Cleaned"), and explicit confirmation deletion.
+  - Verified zero horizontal overflow across 320px, 375px, 390px, 430px, 768px, and 1440px viewports in both light and dark themes.
+  - 19/19 Playwright browser checks passed.
+
+## Actual checks and verification
+
+| Command/check | Result |
+| --- | --- |
+| `npm run check:boundaries` | PASS: Private packages, local config, instruction parity byte-identical, inert staging template |
+| `npm run typecheck` | PASS: `tsc --noEmit` clean across all workspaces |
+| `node --test tests/media-durable.test.ts tests/media.test.ts` | PASS: 29/29 tests (Miniflare R2 persistence, restarts, fault injection, 0009 migration, 2 MB bounds) |
+| `npm test` | PASS: 97/97 tests (0 failures, 0 skipped, duration 53.5s) |
+| `npm run build` | PASS: Wrangler dry-run (873.10 KiB), Vite web build (24.44 KiB CSS / 390.06 KiB JS) |
+| `node scripts/ui-test.mjs` | PASS: 19/19 browser checks (including 1872x4096 mobile photo, Crop/Fit preview dialog, corrupt JPEG rejection, responsive layouts) |
+| `node scripts/smoke-synthetic.mjs` | PASS: Modern and legacy Workers MCP discovery, tenant filtering, preview |
+| `npm run staging:prepare` | PASS: Inert staging template dry-run with documented private binding |
+| `git diff --check` | PASS: Clean; no merge markers or whitespace defects |
+
+## Blockers and approval gates
+
+- **Separately gated live actions:** No Cloudflare deployment, no remote R2 bucket creation, no remote D1 migrations, and no live Instagram posting without explicit owner approval.
+- **Public/Meta retrieval gate:** Remains closed (`publishEligible: false`); full bounded decoder and sRGB certification must precede any public/Meta capability URLs.
+
+## Recommendation
+
+- **GO**: H026 implementation is independently verified, resilient, and ready for local commit on `m3-ai-content-studio`.
+- Next slice: H025-B / M3 Publishing architecture (publishing grant upgrade, photo publishing manifest, durable provider attempts).
+
+---
+
+## Historical H026 handoff (preserved)
+# Current state — H026 Durable R2 Media Operations and Storage Architecture
+
+Date: 2026-10-24 (Asia/Calcutta). Agent: Antigravity (completing Astra's H026 implementation).
+Status: H026 implementation and verification DONE locally; H025-B/publishing NOT_STARTED, pending owner approval.
+Repository: C:\my apps\AIwebC\webc-agent
+Verified branch: m3-ai-content-studio
+HEAD: 0eb130813e400b87cad8c63afd256bcc459a9901
+Remote tracking: up to date with origin/m3-ai-content-studio.
+
+## Active task and deliverables
+
+- **Implemented durable media storage contract (`packages/data/src/media-storage.ts`, `r2-media-storage.ts`):**
+  - Provider-neutral `DurableMediaStorage` interface (`createOnce`, `stat`, `readVerified`, `remove`).
+  - `R2MediaStorageAdapter` targeting Cloudflare R2 via private Worker binding (`MEDIA_BUCKET`), with conditional writes (`etagDoesNotMatch: '*'`), timeout bounding, metadata checksum storage, and full-buffer SHA-256 verification on read.
+  - `MemoryMediaStorageAdapter` implementing the identical recovery contract for local/test fixture compatibility.
+- **Additive schema migration `0009_durable_media_operations.sql`:**
+  - Added `media_object_operations` (journal state machine: `reserved`, `writing`, `uncertain`, `ready`, `missing`, `corrupt`, `delete_pending`, `deleted`), `media_quota_reservations`, `media_operation_events`, and `media_storage_schema` marker.
+  - BEFORE INSERT and BEFORE UPDATE triggers strictly capping media byte sizes at 2,000,000 bytes.
+  - Safe backfill: legacy ready rows safely quarantined for unverified bytes without data loss.
+- **Quota reservations and journal state machine (`packages/data/src/media-store.ts`):**
+  - Atomic quota reservation at intent creation (50 assets, 100 MB max held bytes, 5 pending intents/actor, 10/org).
+  - Idempotent retries (same actor + intent + sanitized bytes + filename), bounded exponential retry backoff, and surviving crash/restart.
+  - Reference-safe deletion with 7-day held quota and durable tombstones sweeping late delayed PUT arrivals.
+- **Fail-closed security and boundary hardening:**
+  - Strict 2,000,000 byte enforcement across browser, streaming ingress reader, intent allocator, validator, and DB triggers.
+  - Removed browser decode-error direct upload fallback (corrupt JPEGs cleanly rejected).
+  - Media validation labeled `structural-private`, with `publishEligible: false` and zero public/capability URLs.
+  - Owner-only loopback maintenance route (`/media/recover`) and non-disclosing operation status (`/media/operations`).
+
+## Actual checks and verification
+
+| Command/check | Result |
+| --- | --- |
+| `npm run check:boundaries` | PASS: Private packages, local config, instruction parity byte-identical, inert staging template |
+| `npm run typecheck` | PASS: `tsc --noEmit` clean across all workspaces |
+| `node --test tests/media-durable.test.ts tests/media.test.ts` | PASS: 29/29 tests (Miniflare R2 persistence, restarts, fault injection, 0009 migration, 2 MB bounds) |
+| `npm test` | PASS: 97/97 tests (0 failures, 0 skipped, duration 56.9s) |
+| `npm run build` | PASS: Wrangler dry-run (873.10 KiB), Vite web build (24.44 KiB CSS / 390.06 KiB JS) |
+| `node scripts/ui-test.mjs` | PASS: 18/18 browser checks (corrupt JPEG rejection, responsive layouts 320–1440px, media upload/delete) |
+| `node scripts/smoke-synthetic.mjs` | PASS: Modern and legacy Workers MCP discovery, tenant filtering, preview |
+| `npm run staging:prepare` | PASS: Inert staging template dry-run with documented private binding |
+| `git diff --check` | PASS: No merge markers or whitespace defects |
+
+## Blockers and approval gates
+
+- **Separately gated live actions:** No Cloudflare deployment, no remote R2 bucket creation, no remote D1 migrations, and no live Instagram posting without explicit owner approval.
+- **Public/Meta retrieval gate:** Remains closed (`publishEligible: false`); full bounded decoder and sRGB certification must precede any public/Meta capability URLs.
+
+## Next steps
+
+1. Astra and owner review H026 durable R2 implementation.
+2. Proceed to M3-PUBLISH / H025-B (publishing manifest, positive grant verification, durable Instagram dispatch).
+
+---
+
+## Historical H025 handoff (preserved)
+# Current state — H025 governance and architecture review
+
+Date: 2026-10-24 (Asia/Calcutta). Agent: Codex. Architecture owner/reviewer: Astra.
+Status: documentation checkpoint DONE; H025-A/B implementation NOT_STARTED, pending owner design approval.
+Repository: C:\my apps\AIwebC\webc-agent
+Verified branch: m3-ai-content-studio
+HEAD: 0eb130813e400b87cad8c63afd256bcc459a9901
+Read-only remote check: both m3-ai-content-studio and m2-instagram-oauth at this same SHA.
+
+## Deliverables and findings
+
+- Completed owner-provided ENGINEERING_PLAYBOOK.md and synchronized AGENTS/Copilot instructions. Preserved owner governance text; normalized extra EOF blank lines only.
+- Added H025_ARCHITECTURE_REVIEW.md, H025_A_R2_ARCHITECTURE.md and H025_B_INSTAGRAM_PUBLISHING_ARCHITECTURE.md with contracts, failure recovery, tests, tasks, official references, budgets and acceptance gates.
+- Added proposed D024–D026 and M3/task/architecture pointers. These are design proposals, not approved implementation.
+- Code findings: final JPEG validator enforces 2 MB but ingress/intents/schema still permit 8 MiB; storage/D1 failures lack durable reconciliation; reference/quota races and JPEG validation/decoding limitations remain. H022 uses synthetic identities. Current basic-only OAuth credential does not prove publishing permission.
+- Owner-reported R2 bucket/tester setup was not remotely inspected. Direct Meta pages were rate-limited; indexed official Meta documentation supplied contract evidence. Quota documentation conflicts (100 vs 50); runtime account configuration is required.
+
+## Current-run checks
+
+- Initial npm run check FAILED on instruction parity (work/h025-baseline.log).
+- After synchronizing: npm run check PASS: boundaries, TypeScript, 80/80 tests, local Worker dry-run and Vite build (work/h025-check.log).
+- node scripts/ui-test.mjs PASS: 17 browser checks; external services mocked (work/h025-ui.log).
+- node scripts/smoke-synthetic.mjs PASS: local modern/legacy MCP discovery, tenant filtering and preview with ephemeral keys/database (work/h025-smoke.log). This smoke uses older foundation migrations and does not certify H025 media/publishing schema.
+- npm run staging:prepare PASS: placeholder configuration build/dry-run only, no deployment (work/h025-staging.log).
+- Protected tracked-source snapshot: 66 files verified unchanged, including original dirty .gitignore and api.ts. No implementation, migration, dependency or infra changes.
+- Final instruction parity/whitespace check recorded in work/h025-final.log. Initial EOF whitespace warnings were resolved without altering instruction text.
+
+## Exact task changes
+
+AGENTS.md (EOF normalization of preserved owner instructions); .github/copilot-instructions.md (byte-for-byte sync); docs/ENGINEERING_PLAYBOOK.md (extend owner draft); docs/H025_ARCHITECTURE_REVIEW.md; docs/H025_A_R2_ARCHITECTURE.md; docs/H025_B_INSTAGRAM_PUBLISHING_ARCHITECTURE.md; docs/M3_IMPLEMENTATION_BRIEF.md (dated pointer); docs/architecture.md (dated pointer); docs/agent-handoff/CURRENT_STATE.md; docs/agent-handoff/TASK_TRACKER.md; docs/agent-handoff/DECISIONS.md. Ignored work/ logs and review copies under the chat's outputs/ are local artifacts.
+
+Initial unrelated changes in .gitignore and apps/mcp-server/src/api.ts are preserved. No commits, pushes, deployments, remote migrations, bucket changes, paid AI calls, real posts, disconnects or reauthorization.
+
+## Next step
+
+H025-REVIEW: owner/Astra reviews the completed proposals. The supplied H025 instruction explicitly requires architecture approval before H025-A/B implementation. Once approved, begin H025-PRE then H025-A1; live actions remain separately gated. No owner configuration repair is needed for this documentation checkpoint.
+
+---
+
+## Historical H024 handoff (preserved; current branch/status/findings above supersede it)
 # Current state
 
 Checkpoint: H024 — 2026-10-24 (Asia/Calcutta)

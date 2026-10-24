@@ -1,11 +1,18 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import { HttpError, type Identity } from '@aiwebc/identity';
-import { MediaStore, type MediaStorageAdapter } from '@aiwebc/data';
+import { MediaStore, Store, type MediaAssetRecord, type MediaStorageAdapter } from '@aiwebc/data';
+import { MAX_UPLOAD_BYTES } from '@aiwebc/security';
 
 export interface MediaRouteOptions {
   mediaStorage?: MediaStorageAdapter | undefined;
   now?: (() => number) | undefined;
   appEnv?: string | undefined;
+  storageAvailable?: boolean;
+}
+
+function publicAsset(asset: MediaAssetRecord) {
+  const { organization_id: _org, actor_id: _actor, storage_key: _key, ...safe } = asset;
+  return { ...safe, validationLevel: 'structural-private', publishEligible: false };
 }
 
 function json(body: unknown, status = 200): Response {
@@ -21,28 +28,41 @@ export async function handleMedia(
   segments: string[],
   options: MediaRouteOptions = {}
 ): Promise<Response> {
-  const isStaging = options.appEnv === 'staging';
-  const hasDurableStorage = options.mediaStorage?.isDurable === true;
-  const storageAvailable = !isStaging || hasDurableStorage;
-
   const now = options.now ?? Date.now;
   const store = new MediaStore(db, identity, options.mediaStorage, now);
+  await new Store(db,identity).principal(org,'read');
+  const storageAvailable = options.storageAvailable === true && await store.schemaReady();
   const method = request.method;
 
   // GET /api/organizations/:org/media
   if (segments.length === 0) {
     if (method === 'GET') {
-      const assets = await store.listAssets(org);
+      const assets = storageAvailable ? (await store.listAssets(org)).map(publicAsset) : [];
       return json({
         assets,
         uploadsEnabled: storageAvailable,
         storageStatus: storageAvailable ? 'available' : 'unavailable',
         storageMessage: storageAvailable
           ? undefined
-          : 'Media uploads are disabled in staging until durable storage (Cloudflare R2) is configured.'
+          : 'Media uploads are disabled in staging or when storage/schema configuration is unavailable.'
       });
     }
     throw new HttpError(405, 'Method not allowed');
+  }
+
+  if (!storageAvailable) throw new HttpError(503, 'Media operations are disabled in staging or when storage/schema configuration is unavailable.');
+
+  if (segments.length === 1 && segments[0] === 'operations') {
+    if (method !== 'GET') throw new HttpError(405,'Method not allowed');
+    return json({operations:await store.operationStatus(org)});
+  }
+
+  // Explicit, authenticated owner maintenance. No public or autonomous scheduler.
+  if (segments.length === 1 && segments[0] === 'recover') {
+    if (method !== 'POST') throw new HttpError(405,'Method not allowed');
+    if (!['local','test'].includes(options.appEnv ?? '') || !['127.0.0.1','localhost'].includes(url.hostname))
+      throw new HttpError(403,'Media recovery trigger is local only');
+    return json(await store.cleanup(org));
   }
 
   // POST /api/organizations/:org/media/intent
@@ -60,7 +80,7 @@ export async function handleMedia(
     } catch {
       throw new HttpError(400, 'Invalid JSON');
     }
-    const maxBytes = typeof input.maxBytes === 'number' ? input.maxBytes : 8 * 1024 * 1024;
+    const maxBytes = typeof input.maxBytes === 'number' ? input.maxBytes : MAX_UPLOAD_BYTES;
     const intent = await store.createIntent(org, maxBytes);
     return json({ intent }, 201);
   }
@@ -76,13 +96,24 @@ export async function handleMedia(
       throw new HttpError(400, 'Missing upload intent parameter');
     }
     const filename = url.searchParams.get('filename') || request.headers.get('x-filename') || 'image.jpg';
-    const buffer = await request.arrayBuffer();
-    const rawBytes = new Uint8Array(buffer);
+    // Bound even direct calls that bypass the outer Worker ingress in local tests.
+    const reader = request.body?.getReader();
+    const chunks: Uint8Array[] = []; let size = 0;
+    try {
+      while (reader) {
+        const part = await reader.read(); if (part.done) break;
+        size += part.value.length;
+        if (size > MAX_UPLOAD_BYTES) throw new HttpError(413,'Media upload exceeds 2,000,000 bytes');
+        chunks.push(part.value);
+      }
+    } finally { await reader?.cancel(); }
+    const rawBytes = new Uint8Array(size); let offset = 0;
+    for (const chunk of chunks) { rawBytes.set(chunk,offset); offset += chunk.length; }
     if (rawBytes.length === 0) {
       throw new HttpError(400, 'Empty upload body');
     }
     const asset = await store.finalizeUpload(org, intentId, filename, rawBytes);
-    return json({ asset }, 201);
+    return json({ asset: publicAsset(asset) }, 201);
   }
 
   // Single asset routes: :id, :id/file
@@ -90,7 +121,7 @@ export async function handleMedia(
     const assetId = segments[0]!;
     if (method === 'GET') {
       const asset = await store.getAsset(org, assetId);
-      return json({ asset });
+      return json({ asset: publicAsset(asset) });
     }
     if (method === 'DELETE') {
       if (!storageAvailable) {
@@ -113,7 +144,7 @@ export async function handleMedia(
       status: 200,
       headers: {
         'content-type': 'image/jpeg',
-        'cache-control': 'private, no-cache',
+        'cache-control': 'private, no-store',
         'x-content-type-options': 'nosniff'
       }
     });

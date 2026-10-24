@@ -77,3 +77,7 @@ OAuth credentials and callback signing credentials are separate configuration bo
 can remain available when new OAuth is disabled. An unverified callback ID mapping is observation-only:
 no destructive action, replay claim or completion receipt. Migration 0006 stores only two non-identifying
 observations. See M2_06_OWNER_SETUP.md and decision D010; nothing has been deployed or live-tested.
+
+## H025 architecture checkpoint — 2026-10-24
+
+The current baseline is m3-ai-content-studio at 0eb1308, containing H022-H024. See [H025 review and dependency plan](H025_ARCHITECTURE_REVIEW.md), [R2 proposal](H025_A_R2_ARCHITECTURE.md), [Instagram publishing proposal](H025_B_INSTAGRAM_PUBLISHING_ARCHITECTURE.md) and [engineering playbook](ENGINEERING_PLAYBOOK.md). These dated findings supersede older readiness claims where they differ. Existing local media and synthetic publishing are partial foundations; durable R2, real grants, publishing and scheduling remain pending. H025 makes no feature or cloud changes. Owner design review precedes implementation; live actions require separate authorization.

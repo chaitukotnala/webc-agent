@@ -286,7 +286,7 @@ async function setupD1() {
   }));
   try {
     const db = await mf.getD1Database('DB');
-    for (const file of ['0001_identity_tenancy.sql', '0008_m3_media_foundation.sql']) {
+    for (const file of ['0001_identity_tenancy.sql', '0008_m3_media_foundation.sql', '0009_durable_media_operations.sql']) {
       const source = await readFile('migrations/' + file, 'utf8');
       for (const sql of source.match(/\s*CREATE TRIGGER[\s\S]*?\nEND;|(?!\s*CREATE TRIGGER)[^;]+;/g) ?? []) {
         await db.prepare(sql).run();
@@ -343,7 +343,7 @@ test('MediaStore: intent creation, upload finalization, role gating, and quota',
 
     // Admin can create intent
     const intent = await adminMediaStore.createIntent(ctx.org);
-    assert.equal(intent.maxBytes, 8 * 1024 * 1024);
+    assert.equal(intent.maxBytes, 2_000_000);
     assert.equal(intent.expectedMime, 'image/jpeg');
     assert.ok(intent.expiresAt > ctx.clock());
 
@@ -405,14 +405,15 @@ test('MediaStore: tenant isolation and reference-aware deletion', async () => {
     await assert.rejects(adminStore.deleteAsset(ctx.org, asset.id), (err: any) => err.status === 404);
 
     // Reference-aware deletion: add active draft reference
-    await ownerStore.addReference(ctx.org, asset.id, 'draft', 'draft_123');
+    const draft = await new Store(ctx.db, ctx.ownerIdentity).createDraft(ctx.org, { title: 'Reference', body: 'Synthetic draft' });
+    await ownerStore.addReference(ctx.org, asset.id, 'draft', draft.id);
     await assert.rejects(
       ownerStore.deleteAsset(ctx.org, asset.id),
       (err: any) => err.status === 409 && err.message.includes('referenced')
     );
 
     // Remove reference -> deletion succeeds
-    await ownerStore.removeReference(ctx.org, asset.id, 'draft', 'draft_123');
+    await ownerStore.removeReference(ctx.org, asset.id, 'draft', draft.id);
     const deleteResult = await ownerStore.deleteAsset(ctx.org, asset.id);
     assert.equal(deleteResult.deleted, true);
 
@@ -435,7 +436,7 @@ test('API integration: media intent, upload, read, stream file, and delete via h
     const intentReq = new Request(`http://127.0.0.1:8788/api/organizations/${ctx.org}/media/intent`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ maxBytes: 4 * 1024 * 1024 })
+      body: JSON.stringify({ maxBytes: 2_000_000 })
     });
     const intentRes = await handleApiRequest(intentReq, env, ctx.ownerIdentity, options);
     assert.equal(intentRes.status, 201);
@@ -699,10 +700,10 @@ test('Media staging gate: fails closed on intent, upload, and mutation when dura
     const delRes = await handleApiRequest(delReq, stagingEnv, ctx.ownerIdentity, { mediaStorage: ctx.storage });
     assert.equal(delRes.status, 503);
 
-    // 5. In staging with a mock durable storage adapter (isDurable: true), intent succeeds
+    // 5. A claimed isDurable property cannot bypass explicit staging configuration.
     const durableStorage: MediaStorageAdapter = Object.assign(new MemoryMediaStorageAdapter(), { isDurable: true });
     const durableIntentRes = await handleApiRequest(intentReq.clone(), stagingEnv, ctx.ownerIdentity, { mediaStorage: durableStorage });
-    assert.equal(durableIntentRes.status, 201);
+    assert.equal(durableIntentRes.status, 503);
 
     // 6. In local mode (APP_ENV: 'local'), in-memory storage is allowed for iteration
     const localGetRes = await handleApiRequest(getReq.clone(), localEnv, ctx.ownerIdentity, { mediaStorage: ctx.storage });

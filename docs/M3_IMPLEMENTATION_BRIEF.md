@@ -361,3 +361,7 @@ For each increment update `CURRENT_STATE.md` and `TASK_TRACKER.md` with the same
 - UI and smoke suites: NOT RUN for this documentation-only change; their earlier results were not reused as current evidence.
 - Live Meta/model/storage tests: NOT RUN. No credentials, account settings or cloud resources were changed.
 - Implementation/source/configuration files were not edited. The pre-existing `.gitignore` change was preserved.
+
+## H025 architecture checkpoint — 2026-10-24
+
+The current baseline is m3-ai-content-studio at 0eb1308, containing H022-H024. See [H025 review and dependency plan](H025_ARCHITECTURE_REVIEW.md), [R2 proposal](H025_A_R2_ARCHITECTURE.md), [Instagram publishing proposal](H025_B_INSTAGRAM_PUBLISHING_ARCHITECTURE.md) and [engineering playbook](ENGINEERING_PLAYBOOK.md). These dated findings supersede older readiness claims where they differ. Existing local media and synthetic publishing are partial foundations; durable R2, real grants, publishing and scheduling remain pending. H025 makes no feature or cloud changes. Owner design review precedes implementation; live actions require separate authorization.

@@ -57,3 +57,23 @@ No credentials, codes, tokens, cookies, customer data or raw request bodies belo
 Do not commit, push, merge, deploy, create a public tunnel, register provider apps or install/use real
 credentials without explicit owner approval. A blocked live action does not block authorized local tests.
 Follow docs/M2_IMPLEMENTATION_BRIEF.md for M2; never mark M2 complete without its live acceptance criteria.
+
+
+## Engineering Architecture and Development Workflow
+
+All development agents must read and follow
+`docs/ENGINEERING_PLAYBOOK.md` before modifying project code.
+
+Astra is the designated Lead Architect. Significant features,
+security changes, database migrations, and integrations require
+an architecture proposal and owner approval before implementation.
+
+All implementing agents must follow approved design decisions,
+preserve existing boundaries, write appropriate tests, and
+maintain accurate handoff documentation.
+
+Any proposed deviation from an approved architecture must be
+documented and reviewed before implementation.
+
+The project owner authorizes remote deployments, migrations,
+paid services, and real external actions.
