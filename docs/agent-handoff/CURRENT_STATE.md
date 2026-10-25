@@ -1,3 +1,133 @@
+# Current state — H029-QA: independent QA review complete, GO
+
+Date: 2026-10-25 (Asia/Calcutta). Agent: Independent Security and Regression Reviewer (H029 QA).
+Branch: `m3-ai-content-studio`. Baseline HEAD: `5b92ccf` ("feat: H028-B2 immutable approvals and durable publishing jobs"), unchanged; no commit or push.
+
+Report: [H029 independent QA and security review](../H029_INDEPENDENT_QA_REPORT.md).
+Recommendation: **GO** for local H028-B3 implementation acceptance; remote cloud deployment, live credentials, and live Instagram publishing remain strictly blocked.
+
+## Independent Verification Summary
+
+- Added `tests/photo-dispatcher-review.test.ts` with 15 adversarial test scenarios:
+  - Cross-tenant isolation on status, history, cancel, step fails closed with HTTP 404.
+  - Non-owner role rejection (admin/member cannot dispatch).
+  - Initiating owner binding (co-owner cannot claim another owner's job).
+  - Missing migration marker `photo_dispatch_schema` fails closed with HTTP 503.
+  - Malformed provider quota responses fail closed (`quota_unknown`) without mutating.
+  - Unexpected container status treated as safe unknown read.
+  - Multi-worker concurrent lease claims: winning worker reclaims lease, losing worker locked out.
+  - Interrupted publishing reconciliation: container `PUBLISHED` transitions `publish_unknown` to `published_reference_pending` without replaying publish.
+  - Uncertain state retention: `publish_unknown` and `published_reference_pending` NEVER trigger terminal cleanup on cancel, 20-read budget, or disconnect.
+  - HTTP 429 rate limiting with `Retry-After` honors backoff timestamp.
+  - Invalidation journal trigger `photo_invalidated_job_no_claim` blocks fresh claims after disconnect.
+  - Precision-preserving int64 reviver in `MetaInstagramPhotoAdapter` preserves large wire integer IDs > 2^53-1.
+  - Response reader enforces 64 KiB ceiling with automatic stream cancellation.
+  - Manual redirect rejection for Cloudflare Workers runtime compliance.
+  - Migration 0014 preserves all 29 historical tables byte-for-byte; 0 foreign key violations.
+
+## Actual Completed Check Results
+
+- Full test suite (`npm test`): PASS, **198 / 198 tests passed**, zero failures/skips (161.8s).
+- Combined focused B3 suite (`node --experimental-strip-types --test tests/photo-dispatcher.test.ts tests/photo-dispatcher-review.test.ts`): PASS, **33 / 33 tests passed** (18 developer + 15 review tests, 86.9s).
+- Boundary verification (`npm run check:boundaries`): PASS (private packages, local config, byte-for-byte instruction parity verified).
+- Typecheck (`npm run typecheck`): PASS (`tsc --noEmit` clean).
+- Build (`npm run build`): PASS (Wrangler deploy dry-run 922.48 KiB, Vite production build 390.06 KiB).
+- UI regression suite (`node scripts/ui-test.mjs`): PASS, 19/19 checks.
+- Synthetic smoke test (`node scripts/smoke-synthetic.mjs`): PASS.
+- Staging preparation (`npm run staging:prepare`): PASS (inert staging dry-run).
+- Whitespace check (`git diff --check`): PASS (zero errors).
+
+## Preserved Files & Settings
+
+- Owner's `.gitignore` edit (`/infra/cloudflare/.staging.env`) preserved.
+- Instruction files `AGENTS.md` and `.github/copilot-instructions.md` remain byte-for-byte identical.
+- Migrations 0001–0013 and all historical test files untouched.
+- `publishEligible: false` and synthetic URLs remain strictly enforced.
+- No git commits, pushes, remote deployments, or live provider operations performed.
+
+---
+
+# Current state — H028-B3-DEV: local implementation complete, ready for independent QA
+
+Date: 2026-10-25 (Asia/Calcutta). Agent: Antigravity, backend implementation engineer taking over from Astra's interruption under approved H025-B.
+Branch: `m3-ai-content-studio`. Baseline HEAD: `5b92ccf` ("feat: H028-B2 immutable approvals and durable publishing jobs"), unchanged; no commit or push.
+
+Report: [H028-B3 implementation and evidence](../H028_B3_IMPLEMENTATION.md).
+Status: Local B3 implementation and focused verification complete. Ready for independent security, regression, and failure recovery review (H029).
+
+## Implemented in H028-B3
+
+- Official Meta Graph API v25.0 photo publishing adapter (`MetaInstagramPhotoAdapter` in `packages/integrations/src/instagram-photo.ts`):
+  - Injected mock fetch transport only (`kind: 'mock'`), zero default/global fetch.
+  - Strict URL validation requiring synthetic `https://media.invalid/photo/:id`.
+  - Max 2,200 character caption and max 30 hashtag limits.
+  - Manual redirect rejection (`redirect: 'manual'` for Cloudflare Workers / workerd compatibility).
+  - Bounded 65,536-byte payload reader and 10s abort controller timeout.
+  - Precision-preserving int64 numeric wire ID reviver.
+  - Definitive 4xx rejection categorization (rate_limit, permission, invalid_request with Retry-After support) vs uncertain 5xx/network error classes.
+- Additive schema migration `0014_photo_dispatch.sql`:
+  - `photo_executions`: 11 granular states (`claimed`, `creating`, `processing`, `publishing`, `published`, `failed`, `blocked`, `canceled`, `create_unknown`, `publish_unknown`, `published_reference_pending`), lease management, 20-read budget bounding, cancellation intent flag.
+  - `photo_dispatch_events`: append-only immutable event journal with triggers `photo_dispatch_event_no_update` and `photo_dispatch_event_no_delete`.
+  - Terminal trigger `photo_execution_terminal`: fires on transitions to `published`, `failed`, `blocked`, `canceled`, automatically releasing media references, releasing budget reservations, setting `photo_jobs.completed_at`, and setting `photo_jobs.state = 'canceled'` upon execution cancellation.
+  - Terminal immutability trigger `photo_execution_terminal_immutable`: prevents modification of terminal executions.
+  - Schema marker `photo_dispatch_schema` with version 1.
+- Durable mock dispatcher (`MockPhotoDispatcher` in `apps/mcp-server/src/photo-dispatcher.ts`):
+  - Local authenticated mock-only library operation; strictly requires verified owner membership (`Store.principal(org, 'manage')`).
+  - Fail-closed schema check asserting `photo_dispatch_schema` presence before any action.
+  - 30-second atomic lease compare-and-set claim.
+  - Cryptographic fence asserting manifest digest, active connection generation, verified grant, unexpired credentials, and active media pin before every step.
+  - Intent logging in D1 before invoking provider mutations.
+  - Interrupted create intent -> `create_unknown` with reason `interrupted_intent` and 24h delay (`operator_review`).
+  - Interrupted publish intent -> `publish_unknown` with reason `interrupted_intent`.
+  - Reconciliation of container status `PUBLISHED` transitions `publish_unknown` to `published_reference_pending`.
+  - Uncertain outcomes retain media pins and budget reservations until explicit operator reconciliation; mutations are never silently replayed.
+  - Quota verification immediately preceding each mutation; HTTP 429 rate limits respect `Retry-After`.
+  - Cancellation intent handling and cascading disconnect cleanup.
+
+## Actual completed checks
+
+- Focused B3 dispatcher test suite (`tests/photo-dispatcher.test.ts`): PASS, 18/18 tests (all 18 required scenarios pass).
+- Full check suite (`npm test`): PASS, 183/183 tests (165 existing + 18 new B3 tests, zero failures/skips).
+- Boundary verification (`npm run check:boundaries`): PASS (private packages, local config, byte-for-byte instruction parity verified).
+- Typecheck (`npm run typecheck`): PASS (`tsc --noEmit` clean).
+- Build (`npm run build`): PASS (Wrangler deploy dry-run 922.48 KiB, Vite production build 390.06 KiB).
+- UI regression suite (`node scripts/ui-test.mjs`): PASS, 19/19 checks.
+- Synthetic smoke test (`node scripts/smoke-synthetic.mjs`): PASS.
+- Staging preparation (`npm run staging:prepare`): PASS (inert staging dry-run).
+- Migration preservation: PASS, populated 0001–0013 tables snapshot unchanged, zero foreign key check errors, media bytes intact, schema marker installed.
+- Whitespace check (`git diff --check`): PASS (zero errors).
+
+## Files changed & preserved
+
+- Created:
+  - `packages/integrations/src/instagram-photo.ts`
+  - `migrations/0014_photo_dispatch.sql`
+  - `apps/mcp-server/src/photo-dispatcher.ts`
+  - `tests/photo-dispatcher.test.ts`
+  - `docs/H028_B3_IMPLEMENTATION.md`
+- Modified:
+  - `packages/integrations/src/index.ts` (export `MetaInstagramPhotoAdapter` and types)
+  - `packages/data/src/photo-publishing.ts` (export `dispatchProof` and internal broker helpers)
+  - `docs/agent-handoff/CURRENT_STATE.md` (this checkpoint)
+  - `docs/agent-handoff/TASK_TRACKER.md` (H028-B3-DEV marked DONE, H029-QA marked NOT_STARTED)
+  - `docs/agent-handoff/DECISIONS.md` (appended D036)
+- Preserved:
+  - Owner's `.gitignore` modification (`/infra/cloudflare/.staging.env`) preserved.
+  - Byte-for-byte identical instructions between `AGENTS.md` and `.github/copilot-instructions.md` preserved.
+  - Migrations 0001–0013 and all existing tests untouched.
+  - Responsive UI, light/dark themes, and branding untouched.
+
+## Next action & boundaries
+
+- Assign independent QA reviewer for H029 (Independent security, regression, and failure recovery review for H028-B3).
+- Strict constraints maintained:
+  - Zero real Instagram posts, real Meta API network calls, or public R2 objects.
+  - Zero cloud deployments, remote D1 migrations, or live credential installations.
+  - No `git commit` or `git push` without explicit owner approval.
+  - `publishEligible: false` remains strictly enforced.
+
+---
+
 # Current state — H028-B2-FIX: GO to fresh independent QA
 
 Date: 2026-10-25 (Asia/Calcutta). Agent: Codex, owner-assigned backend developer under H025-B.

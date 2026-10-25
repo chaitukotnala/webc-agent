@@ -75,10 +75,11 @@ export class PhotoPublishingStore {
     if(!cap.canPublish || !proof) throw conflict();
     return proof;
   }
-  private async prepare(org:string,input:PhotoInput) {
+  private async prepare(org:string,input:PhotoInput,dispatch=false) {
     await this.owner(org);
     if(!input || typeof input!=='object' || [input.draftId,input.connectionId,input.assetId].some(x=>typeof x!=='string'||!x||x.length>200) || typeof input.timeZone!=='string') throw new HttpError(400,'Invalid photo preview');
-    const schedule=photoSchedule(input.scheduledUtc,input.timeZone,input.localTime,this.now());
+    const schedule=photoSchedule(input.scheduledUtc,input.timeZone,input.localTime,
+      dispatch&&input.scheduledUtc!==null?Math.min(this.now(),Date.parse(input.scheduledUtc)):this.now());
     const draft=await new Store(this.db,this.identity).draft(org,input.draftId);
     const asset=await this.media.getAsset(org,input.assetId);
     if(asset.aspect_ratio<0.8 || asset.aspect_ratio>1.91 || asset.byte_size>2_000_000) throw conflict();
@@ -109,6 +110,25 @@ export class PhotoPublishingStore {
   async preview(org:string,input:PhotoInput) {
     const p=await this.prepare(org,input);
     return {manifest:p.manifest,digest:p.digest,publishEligible:false,dispatchEnabled:false,warning:'Private media validation only; Meta delivery remains blocked.'};
+  }
+  /** Internal credential broker for local B3 only. Never expose this result through a route or log. */
+  async dispatchProof(org:string,id:string) {
+    await this.owner(org);
+    const row=await this.sql(`SELECT a.manifest,a.digest,a.actor_id FROM photo_jobs j JOIN photo_approvals a
+      ON a.organization_id=j.organization_id AND a.id=j.approval_id
+      WHERE j.organization_id=? AND j.id=? AND j.actor_id=? AND a.actor_id=j.actor_id AND a.state='consumed'
+      AND j.state IN ('queued','scheduled') AND j.due_at<=? AND j.expires_at>?
+      AND a.live_connection_id=a.connection_id AND a.live_grant_id=a.connection_id
+      AND NOT EXISTS(SELECT 1 FROM photo_job_invalidations i WHERE i.organization_id=j.organization_id AND i.job_id=j.id)
+      AND EXISTS(SELECT 1 FROM media_references r WHERE r.organization_id=j.organization_id AND r.asset_id=j.asset_id AND r.reference_type='job' AND r.reference_id=j.id)
+      AND EXISTS(SELECT 1 FROM photo_budget_reservations b WHERE b.organization_id=j.organization_id AND b.job_id=j.id AND b.state='held')`,
+      [org,id,this.identity.subject,this.now(),this.now()]).first<{manifest:string;digest:string;actor_id:string}>();
+    if(!row)throw conflict();
+    const m=JSON.parse(row.manifest) as PhotoManifest;
+    const p=await this.prepare(org,{draftId:m.draftId,connectionId:m.connectionId,assetId:m.assetId,scheduledUtc:m.scheduledUtc,timeZone:m.timeZone},true);
+    if(p.digest!==row.digest||await photoDigest(m)!==row.digest)throw conflict();
+    const accessToken=await this.cipher.open(org,m.connectionId,p.grant.ciphertext!,INSTAGRAM_PUBLISHING_CIPHER_PURPOSE);
+    return {manifest:p.manifest,digest:p.digest,context:{accountId:m.publishingAccountId,accessToken},fence:this.fence(p)};
   }
   async approve(org:string,input:PhotoInput,digest:string,consent:unknown) {
     if(consent!=='photo-publish-v1') throw new HttpError(400,'Explicit photo publishing consent required');
@@ -153,7 +173,7 @@ export class PhotoPublishingStore {
         AND EXISTS(SELECT 1 FROM photo_approvals WHERE organization_id=? AND id=? AND state='active' AND actor_id=? AND digest=? AND expires_at>?)
         AND (SELECT COUNT(*) FROM photo_budget_reservations WHERE organization_id=? AND created_at>?)<10
         AND (SELECT COUNT(*) FROM photo_budget_reservations WHERE account_id=? AND (state='held' OR created_at>?))<10
-        AND (SELECT COUNT(*) FROM photo_jobs WHERE organization_id=? AND state IN ('queued','scheduled'))<10
+        AND (SELECT COUNT(*) FROM photo_jobs WHERE organization_id=? AND state IN ('queued','scheduled') AND completed_at IS NULL)<10
         ON CONFLICT DO NOTHING`,[org,jobId,this.identity.subject,id,m.assetId,key,fingerprint,p.dueAt===null?'queued':'scheduled',p.dueAt??now,approval.expires_at,now,
           ...f.args,org,id,this.identity.subject,digest,now,org,now-day,m.publishingAccountId,now-day,org]),this.audit(org,jobId,'enqueued')]);
     const job=await existing();

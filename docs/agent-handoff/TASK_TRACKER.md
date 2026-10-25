@@ -256,3 +256,10 @@ Historical DONE media rows describe local foundations, not durable/publishing ac
 | H028-B1-FIX | Correct review findings F1-F6 | IN_PROGRESS | Owner-authorized remediation, 2026-10-24, c4729fa. Preserve approved architecture/basic access and review tests; corrective additive migration, stable generation, namespace-safe identity, conditional outcomes, documented enum and usable capability. No B2/B3 or remote actions. |
 | H028-B1-REVERIFY | Independent review after fixes | BLOCKED | H028-B1-FIX; all required checks must complete, migration preservation and concurrency evidence must pass before GO for owner commit review. |
 | H028-B2 | Photo approvals, manifests and job queue | IN_PROGRESS | H028-B2-FIX complete after original NO-GO; full check 165/165. Await fresh independent QA and preview-audit clarification; see H028_B2_REMEDIATION.md. B3 remains blocked. |
+
+## H028-B3 owner-authorized development (2026-10-25)
+
+| ID | Task | Status | Evidence |
+| --- | --- | --- | --- |
+| H028-B3-DEV | Official Instagram Photo Publishing Adapter, Durable Dispatch and Recovery | DONE | Completed by Antigravity taking over from Astra's interruption. Full check 183/183 pass. Focused suite `tests/photo-dispatcher.test.ts` 18/18 pass. UI 19/19 pass. Synthetic smoke pass. Staging prepare pass. Migration 0014 preserves historical tables 0001–0013. Report: `docs/H028_B3_IMPLEMENTATION.md`. |
+| H029-QA | Independent security, regression, and failure recovery review for H028-B3 | DONE | Completed by Independent QA Reviewer. 198/198 full test pass, 33/33 focused pass (18 B3 + 15 review tests), 19/19 UI pass, synthetic smoke pass, staging dry-run pass. 15 adversarial scenarios verified. Migration 0014 preserves historical tables 0001–0013. Recommendation: GO for local acceptance. Report: `docs/H029_INDEPENDENT_QA_REPORT.md`. |
