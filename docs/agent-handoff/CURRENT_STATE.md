@@ -1,3 +1,127 @@
+# Current state — H028-B2-FIX: GO to fresh independent QA
+
+Date: 2026-10-25 (Asia/Calcutta). Agent: Codex, owner-assigned backend developer under H025-B.
+Branch: `m3-ai-content-studio`. HEAD: `e8266a03c0e5ecaa8483581e11693152e41e5ced`, unchanged. No staging/commit/push operation.
+
+Report: [H028-B2 remediation and evidence](../H028_B2_REMEDIATION.md).
+The four independent failures are corrected. Final frozen-source full check completed: 165/165, exit 0; focused B2: 37/37. Recommendation: GO to fresh independent QA only, not commit/B3 acceptance.
+
+## Corrections
+
+- R1: identical active consent recovers the original approval ID/digest/expiry under tenant/actor binding, fresh eligibility checks and atomic uniqueness. Bounded owner expiry maintenance releases approval pins with audit, never job pins.
+- R2 / owner Task 4: disconnect, provider deauthorization/data deletion and generation replacement use transactional lifecycle invalidation. Never-leased/unattempted jobs cancel; uncertain jobs keep state, pins and reservations and receive an immutable no-reclaim marker. Terminal and audit history survive.
+- R3: exact authorized job-ID lookup replaces the latest-100 search for cancellation results. Added single-job GET; list limit stays 100.
+- Migration 0013 adds recovery/lifecycle indexes, invalidation journal/triggers, safe historical backfill and a completion marker. API routes fail closed on absent/partial migration. Existing migrations and credentials are unchanged.
+
+## Actual completed checks
+
+- Four independent regressions: initially 0/4 passing; after core fix 4/4 passing.
+- Final frozen-source `npm run check`: PASS, 165/165, zero failures/skips/cancellations, boundaries/types/Worker dry-run/Vite build complete; exit 0.
+- Focused original + independent + remediation B2 suites: PASS, 37/37. Post-marker schema/migration cases: PASS, 3/3.
+- UI: PASS, 19 checks. Synthetic smoke: PASS. Staging preparation: PASS, inert dry-run only. Whitespace check: PASS.
+- Valid populated 0012→0013 fixtures: 29 historical table snapshots and ciphertext unchanged; FK checks clean. Separate duplicate/orphan fixtures preserve immutable history and uncertain pins while repairing lifecycle state. Earlier independent 0001–0012 preservation remains passing.
+- An intermediate 159/164 run exposed five legacy SQL-splitter failures. Moving migration comments to the header fixed these without changing old tests; affected grant/staging suites then passed 18/18.
+
+## Files and preservation
+
+Changed for remediation: photo-publishing store; B2 API routes; original quota fixture now uses 11 distinct drafts while retaining the 10-job limit assertions; implementation-report pointer and handoffs. New: migration 0013, remediation test file and remediation report. No B1/provider/frontend/storage implementation changes.
+
+`tests/photo-publishing-review.test.ts`, the owner's `.gitignore`, migrations 0001–0012 and all credentials/configuration remain unchanged. Initial file inventory and exact logs are under ignored `work/h028-b2-fix/`. Work stayed in this repository; no separate M3-02A worktree was opened or edited.
+
+## Next action and limits
+
+Recommend GO to fresh independent H028-B2 QA only. Independent acceptance and owner approval are still required before commit or B3. Stop development at B2 remediation.
+
+The independent report's separate LOW preview-audit omission remains open for audit-contract clarification; this is distinct from owner Task 4 provider revocation. Expiry maintenance is owner-triggered/bounded, not a timer. Uncertain invalidated jobs retain pins until a future approved reconciliation mechanism. The B2 DTO reports underlying job state; B3 must expose/honor the invalidation journal and revalidate every effect.
+
+No real Meta calls, publishing, credentials/actions, cloud/R2 operations, remote migrations, deployment, commits or pushes. `publishEligible:false` remains; no production readiness claim.
+
+---
+
+The earlier NO-GO review below remains historical evidence. Remediation is not independent acceptance.
+
+# Current state — H028-B2-QA: NO-GO, remediation required
+
+Date: 2026-10-25 (Asia/Calcutta). Agent: Codex, owner-assigned independent verification pass.
+Branch: `m3-ai-content-studio`. HEAD: `e8266a03c0e5ecaa8483581e11693152e41e5ced`, unchanged; nothing staged or committed.
+
+Report: [H028-B2 independent QA and security review](../H028_B2_SECURITY_REVIEW.md).
+**Recommendation: NO-GO for accepting/committing B2. H028-B3 remains blocked.** Review is complete; implementation is not accepted.
+
+## Confirmed defects
+
+- R1, medium: approval commit followed by a lost response leaves an undiscoverable media pin after retry/cancel/expiry. Approval recovery differs from correctly idempotent job enqueue.
+- R2, medium: disconnect and synthetic verified deauthorization purge credentials but leave undispatched jobs queued, contrary to the approved lifecycle contract.
+- R3, medium: cancel commits then returns 404 for jobs beyond the newest 100 because result lookup uses a capped list.
+- R4, low: preview audit events specified by the architecture are absent; clarify and test the audit contract.
+
+Added `tests/photo-publishing-review.test.ts`: 12 active adversarial tests, four failures reproducing R1/R2/R3. Original tests and implementation are unchanged. No security tests were removed or weakened.
+
+## Actual completed results
+
+- Baseline `npm run check`: PASS, 141/141 including boundaries, types and local build.
+- Expanded `npm run check`: FAIL, 149 passing / 4 failing / 153 total, zero skips/cancellations. Boundaries/typecheck passed; build was not reached in this expanded run.
+- Focused original + review B2 suites: FAIL, 21 passing / 4 failing / 25 total. All 13 original B2 tests pass.
+- Browser regression: PASS, 19 checks. Synthetic smoke: PASS. `npm run staging:prepare`: PASS, inert placeholder dry-run only.
+- Local 0001–0012 migration verification: PASS, 25 historical table snapshots unchanged with required M1/M2/H022/H026/B1 categories populated; zero FK violations; index/unique constraints verified.
+- Fresh Miniflare runtime with the same on-disk D1: PASS, jobs/pins/reservations/audits and encrypted credentials retained; retry returns the same job.
+- Full Worker authentication/Origin/Host/tenant-header checks and async revocation fences: PASS. `git diff --check`: PASS.
+
+Evidence: ignored `work/h028-b2-review/` logs and initial SHA-256 file inventory. No real provider or cloud behavior was tested. Local passes are not production readiness.
+
+## Preservation and exact next step
+
+This review changes only the new review report/test and these three handoff documents. Hash comparison preserves all pre-existing implementation, original tests, migrations, configuration and the owner's `.gitignore` change. No production remediation, remote D1/R2 changes, real Meta requests, account actions, commits, pushes or deployment occurred.
+
+Next: claim H028-B2-FIX, correct R1–R3 and resolve R4's audit contract; keep the regressions active. Re-run full verification and obtain fresh independent acceptance plus owner approval before committing or proceeding to separately authorized B3. Retain uncertain-outcome pins; do not unblock real delivery while `publishEligible:false`, trusted JPEG validation and secure retrieval remain unresolved.
+
+---
+
+The earlier implementation checkpoint below is historical; its GO-to-QA recommendation is superseded by the review above.
+
+# Current state — H028-B2-DEV: local implementation complete, independent QA pending
+
+Date: 2026-10-25 (Asia/Calcutta). Agent: Codex, owner-assigned architecture/backend implementation.
+Branch: `m3-ai-content-studio`. HEAD: `e8266a03c0e5ecaa8483581e11693152e41e5ced` (unchanged during B2).
+Authorization: owner's H028-B2 Development Authorization, following independently accepted/committed B1 (D032). No B3, remote operations, commits or pushes authorized or performed.
+
+Report: [H028-B2 implementation and independent QA checklist](../H028_B2_IMPLEMENTATION.md).
+Recommendation: **GO to fresh independent B2 QA; not approval to commit, deploy or begin B3.**
+
+## Implemented
+
+Server-generated versioned photo manifests and SHA-256 digests; active-owner consent with immutable content/account/grant/media/schedule binding; atomic approval and job media pins; durable queued/scheduled jobs; one job per approval; idempotency fingerprints and lost-response recovery; cancellation; bounded per-tenant/account reservations and audit; explicit UTC/IANA schedule validation with DST disambiguation; additive migration 0012. Existing B1 authorization and H022 mock workflows are preserved.
+
+Routes are loopback local/test only under `/api/organizations/:org/instagram/publishing/{previews,approvals,jobs}`. No provider adapter or Meta call is used by B2. Media stays `publishEligible:false`; dispatch is disabled. No new Studio UI or dispatcher exists.
+
+## Actual completed results
+
+- `npm run check`: PASS, 141/141 tests, boundaries/typecheck/Worker dry-run/Vite build completed.
+- `node --experimental-strip-types --test tests/photo-publishing.test.ts`: PASS, 13/13, zero skips/failures.
+- `node scripts/ui-test.mjs`: PASS, 19 checks.
+- `node scripts/smoke-synthetic.mjs`: PASS, modern/legacy local Worker scenarios.
+- `npm run staging:prepare`: PASS, inert placeholder staging dry-run only.
+- `git diff --check`: PASS.
+- Populated local 0011→0012 migration: all historical application table snapshots identical, zero foreign-key violations, stored media bytes equal. Existing historical migration tests pass in the full suite.
+
+Evidence: ignored `work/h028-b2/` logs and initial file hashes. Initial typecheck caught a route composition property typo, corrected before final checks. The initial 10-test run was expanded to 13 tests; final results above are authoritative.
+
+## Files and preservation
+
+New: `packages/data/src/photo-publishing.ts`, `migrations/0012_photo_approval_jobs.sql`, `tests/photo-publishing.test.ts`, `docs/H028_B2_IMPLEMENTATION.md`.
+Modified: `packages/data/src/index.ts` exports, `apps/mcp-server/src/api.ts` routes, and the three handoff documents.
+Hash comparison confirms migrations 0001–0011, accepted B1 code/tests, media implementation, credentials/configuration and owner's pre-existing `.gitignore` edit are unchanged. The working tree contains B2 changes plus that owner edit. No Git staging/commit/push operation was performed.
+
+## Limits and exact next step
+
+Claim **H028-B2-QA** and follow the report's independent checklist before owner commit approval. Full Worker authentication/Origin coverage for the new API should be independently exercised; direct API tests and unchanged UI regressions are local evidence. Expired approvals/stale jobs retain conservative pins until explicit owner release/cancel. No automated cleanup, lease dispatcher, Meta delivery, live provider acceptance or key-rotation workflow is introduced. UTC must be explicit when scheduling; a local-only ambiguous wall time is rejected.
+
+B3 remains blocked on independent B2 acceptance and owner approval, plus eligible media validation/retrieval gates before any real delivery. Preserve immutable snapshots and audit history; recheck generation, grant, membership, media, due time, expiry and budgets at every future effect.
+
+---
+
+Historical B1 independent acceptance follows; it is preserved without rewriting its reported baseline.
+
 # Current state — H028-B1-ACCEPT: GO (Independent Security Acceptance Complete)
 
 Checkpoint: H028-B1-ACCEPT — 2026-10-24 (Asia/Calcutta)

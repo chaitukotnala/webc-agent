@@ -968,3 +968,57 @@ Decision & Consequences:
 - H028-B2 (Photo Approvals, Manifests & Simulated Jobs) may proceed under the approved H025-B architecture.
 - Frontend SPA integration of the publishing upgrade flow remains an open UI integration item to be delivered in upcoming Studio UI tasks.
 - No live Meta calls, remote migrations, public deployments, or cloud credential installations are authorized.
+
+## D033 — H028-B2 local manifests, approvals, jobs and atomic media pins (2026-10-25)
+
+Agent/accountable implementer: Codex, owner-assigned lead architecture/backend role. Status: implemented locally under explicit B2 authorization; independent acceptance pending. Baseline e8266a0, B1 accepted by D032. No B3 authorization implied.
+
+Context: B1 verified grants and H026 durable media exist; H022 mock approvals cannot authorize actual photo jobs. Follow the approved H025-B contract and preserve prior migrations, owner changes and credentials.
+
+Decision: Add PhotoPublishingStore and migration 0012. Fixed-order version-1 PHOTO manifests bind tenant, draft version, normalized caption, account generation/identity, grant version, media ID/hash, UTC/IANA schedule and explicit owner consent. Transactional triggers create approval pins and atomically transfer them to jobs with approval consumption, reservations and audit. Unique tenant-qualified approval and idempotency constraints prevent duplicate enqueue. Failed batches roll back pins, consumption and budget; lost responses retry the same fingerprint.
+
+Clarifications within the approved contract: scheduling requires an explicit canonical UTC instant; optional local wall time must match its IANA rendering, rejecting DST gaps and requiring explicit fold choice. Immediate approval lasts fifteen minutes; future approval covers the chosen due instant plus fifteen minutes within the seven-day horizon. Credential/grant live foreign keys are nullable and cleared before deletion so disconnect preserves immutable historical snapshots. Cancellation releases held reservations but preserves recent budget history. Conservative limits are 20 active approvals, 10 outstanding jobs, 10 recent per-tenant reservations and 10 recent-or-held account reservations across tenants.
+
+Alternatives rejected: reusing H022 synthetic authorizations, nontransactional pin creation, inferring UTC from ambiguous local time, or cascading away approval/job audit history on disconnect. No alternative provider/effect architecture was introduced.
+
+Consequences: local/test loopback routes only; no provider transport, dispatcher, public retrieval or real publishing. H026 publishEligible remains false. Expired/unresolved pins require explicit owner release/cancel until reviewed maintenance exists. New UI is outside this backend increment. Independent B2 QA and owner approval precede commit/B3; remote actions remain separately gated.
+
+Evidence: docs/H028_B2_IMPLEMENTATION.md; tests/photo-publishing.test.ts; ignored work/h028-b2 logs. Final full check 141/141, focused B2 13/13, browser 19/19, synthetic smoke, staging dry-run and diff check PASS. Populated 0011→0012 application snapshots and media bytes unchanged; foreign_key_check zero. Source hashes preserve 0001–0011, B1/media code, configuration and owner .gitignore. No remote changes, commits or pushes.
+
+Sources/acceptance: H025_B_INSTAGRAM_PUBLISHING_ARCHITECTURE.md, H025_A_R2_ARCHITECTURE.md, M3_IMPLEMENTATION_BRIEF.md, ENGINEERING_PLAYBOOK.md, D032, and the owner's H028-B2 authorization. Acceptance is pending H028-B2-QA; these implementer results are not an independent GO.
+
+
+## D034 — H028-B2 independent QA rejects acceptance pending recovery corrections (2026-10-25)
+
+Agent: Codex, owner-assigned independent verification pass. Actual baseline: m3-ai-content-studio, e8266a0. This decision supersedes D033's pending acceptance state, preserving its architecture and implementation history.
+
+Context/evidence: inspected actual uncommitted source/migration/tests and ran a fresh baseline (141/141). Added 12 adversarial tests. Expanded full check completed with 149 passing / 4 failing; focused B2 with 21 passing / 4 failing. UI 19/19, smoke, staging dry-run, migration preservation, runtime restart and whitespace checks pass. Required historical categories populated; all 25 old application table snapshots unchanged; FK/index/unique checks pass.
+
+Decision: NO-GO for accepting/committing H028-B2. R1: lost approval response strands an undiscoverable pin. R2: disconnect/deauthorization retains queued undispatched jobs rather than canceling them. R3: cancellation result lookup fails beyond the latest 100 jobs after committing. R4: preview audit coverage needs clarification/correction. Four active failing tests reproduce the three material defects; no tests are skipped or weakened. The final expanded check stops before build because tests fail; the baseline build completed successfully.
+
+Rationale: successful local authorization and enqueue tests do not prove recoverability or lifecycle cancellation. Preserve history while invalidating undispatched work; retain pins for genuinely uncertain external outcomes. Approval creation needs recoverable response loss, and job-ID operations must not depend on bounded list membership. These corrections must follow the approved architecture rather than silently redesigning it.
+
+Consequences: claim H028-B2-FIX, resolve findings, rerun all checks, obtain fresh independent acceptance and owner approval. B3 stays blocked; no publishing executor or remote enablement is authorized. No source/migration remediation, credential change, commit, push, cloud operation or real Meta call occurred in this review. Production readiness is not claimed.
+
+Sources: docs/H028_B2_SECURITY_REVIEW.md; tests/photo-publishing-review.test.ts; H025_B_INSTAGRAM_PUBLISHING_ARCHITECTURE.md sections 2–4; ENGINEERING_PLAYBOOK.md; owner's independent QA request; ignored work/h028-b2-review logs. Owner .gitignore and all pre-existing implementation/test/migration files are preserved.
+
+
+## D035 — H028-B2 recoverable consent and transactional lifecycle invalidation (2026-10-25)
+
+Agent: Codex, owner-assigned backend developer. Authority: explicit H028-B2 Security Regression Remediation under approved H025-B. Branch/HEAD: m3-ai-content-studio, e8266a0. No architecture replacement, B3 or remote action is authorized.
+
+Context: D034 reproduced lost-approval pin recovery, uncanceled disconnected/revoked jobs and canceled-job lookup failures beyond 100 records. All four original failing tests were run first and reproduced. The independent review file remains unchanged.
+
+Decision: recover one active unexpired approval per organization/actor/server manifest digest, rechecking eligibility without extending expiry. Atomic SQL and a partial unique index serialize concurrent consent. Consumption, cancellation or expiry ends that active recovery lifecycle; new explicit consent can create a new approval. Bounded owner maintenance releases unused expired approval pins with audit and leaves job references intact.
+
+Add migration 0013 rather than changing 0012. Use existing live-link deletion and generation transitions to create immutable tenant/job authorization tombstones. Safely cancel only queued/scheduled jobs without any lease or attempt history. Keep uncertain states, pins and reservations, and reject new claims/reactivation after invalidation. Preserve all historical rows and ciphertext; audit/cancel duplicate active approvals before adding uniqueness. Backfill previously disconnected histories through the same policy. A completion marker written last gates HTTP readiness, including interrupted local migration fixtures.
+
+Direct job lookup/cancellation uses the composite tenant/job key and current owner predicates, independent of the 100-row list. The independent >100-history test stays byte-for-byte unchanged. The original quota fixture uses distinct drafts to keep testing 11 independent requests under the new identical-consent recovery contract; its 10-admitted limit remains intact.
+
+Alternatives rejected: deleting history, releasing uncertain job pins on lease expiry, returning a new approval for every retry, searching a bounded list for direct IDs, editing old migrations or weakening independent tests. No publishing executor or provider call is introduced.
+
+Evidence: docs/H028_B2_REMEDIATION.md and ignored work/h028-b2-fix logs. Original failures pass 4/4; completed expanded suite passes 165/165 and focused B2 passes 37/37. Added fixtures preserve 29 valid historical table snapshots and verify duplicate/orphan backfill, rollback, callback replay, uncertainty and partial-schema gates. The final frozen-source rerun and handoff result are recorded in CURRENT_STATE/report. An intermediate migration-parser failure was corrected by placing comments at the migration header, without editing legacy tests.
+
+Consequences: developer recommendation is GO to fresh independent QA after final checks, never independent acceptance or commit/B3 approval. The separate LOW preview-audit observation remains for explicit audit-contract review. Uncertain invalidations need future approved reconciliation and status presentation; active job pins stay retained. Owner-triggered expiry is bounded maintenance, not a daemon. All real provider, storage, deployment and credential actions remain prohibited in this checkpoint.
+
+Sources: owner remediation request; H025_B_INSTAGRAM_PUBLISHING_ARCHITECTURE.md; ENGINEERING_PLAYBOOK.md; D033/D034; H028_B2_SECURITY_REVIEW.md; unchanged tests/photo-publishing-review.test.ts. Preserve the owner .gitignore and do not touch any separate M3-02A worktree.

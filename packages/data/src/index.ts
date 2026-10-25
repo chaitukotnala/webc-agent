@@ -183,6 +183,7 @@ export { InstagramStore, INSTAGRAM_REFRESH_MIN_AGE_MS, INSTAGRAM_REFRESH_LEASE_M
   type InstagramDeletionRecord, type InstagramPublishingState, type PendingInstagramPublishingUpgrade,
   type InstagramPublishingGrantRecord, type InstagramPublishingCapability } from './instagram.ts';
 export { M3MockStore, type MockJob } from './m3-mock.ts';
+export { PhotoPublishingStore, photoDigest, photoSchedule, type PhotoInput, type PhotoManifest, type PhotoJob } from './photo-publishing.ts';
 export { MediaStore, MemoryMediaStorageAdapter, sharedMediaStorage, type MediaAssetRecord,
   type MediaUploadIntent, type MediaStorageAdapter } from './media-store.ts';
 export { type MediaLimits } from './media-store.ts';

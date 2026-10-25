@@ -1,5 +1,5 @@
 import { AccessDenied } from '@aiwebc/security';
-import { Store, type DraftInput, type Role, type MediaStorageAdapter } from '@aiwebc/data';
+import { Store, MediaStore, PhotoPublishingStore, type PhotoInput, type DraftInput, type Role, type MediaStorageAdapter } from '@aiwebc/data';
 import { HttpError, type Identity } from '@aiwebc/identity';
 import { listMockConnections, previewPost } from '@aiwebc/integrations';
 import { handleM3 } from './m3-routes.ts';
@@ -103,6 +103,41 @@ export async function handleApiRequest(
 
     const organizationId = path[2]!;
     await store.registerSelf();
+
+    if(path.length>=6 && path[3]==='instagram' && path[4]==='publishing' && ['previews','approvals','jobs'].includes(path[5]!)) {
+      if(!['local','test'].includes(env.APP_ENV??'') || !['127.0.0.1','localhost'].includes(url.hostname))
+        return json({error:'Photo publishing preparation is local only'},403);
+      if(options.instagram?.status!=='ready') return json({error:'Publishing credential service unavailable'},503);
+      const storage=mediaStorageConfig(env,options.mediaStorage);
+      if(!storage.available) return json({error:'Media storage unavailable'},503);
+      if(!await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='photo_recovery_schema'").first() ||
+        !await db.prepare('SELECT 1 FROM photo_recovery_schema WHERE version=1').first())
+        return json({error:'Photo recovery schema unavailable'},503);
+      const photo=new PhotoPublishingStore(db,identity,new MediaStore(db,identity,storage.storage,options.now),options.instagram.runtime.cipher,options.now);
+      const action=path[5];
+      if(path.length===6 && action==='jobs' && method==='GET') return json({jobs:await photo.jobs(organizationId),dispatchEnabled:false});
+      if(path.length===7 && action==='jobs' && method==='GET') return json({job:await photo.job(organizationId,path[6]!),dispatchEnabled:false});
+      if(method!=='POST') throw new HttpError(405,'Method not allowed');
+      const input=await body(request);
+      if(path.length===7 && action==='approvals' && path[6]==='recover' && Object.keys(input).length===0)
+        return json(await photo.expireApprovals(organizationId));
+      if(path.length===6 && (action==='previews'||action==='approvals')) {
+        const allowed=['draftId','connectionId','assetId','scheduledUtc','timeZone','localTime',...(action==='approvals'?['digest','consent']:[])];
+        if(Object.keys(input).some(key=>!allowed.includes(key))) throw new HttpError(400,'Invalid photo request');
+        const selection=input as unknown as PhotoInput;
+        if(action==='previews') return json(await photo.preview(organizationId,selection));
+        return json(await photo.approve(organizationId,selection,String(input.digest??''),input.consent),201);
+      }
+      if(path.length===6 && action==='jobs') {
+        if(Object.keys(input).some(key=>!['approvalId','idempotencyKey','digest'].includes(key))) throw new HttpError(400,'Invalid job request');
+        return json({job:await photo.enqueue(organizationId,String(input.approvalId??''),String(input.idempotencyKey??''),String(input.digest??''))},201);
+      }
+      if(path.length===8 && path[7]==='cancel' && Object.keys(input).length===0) {
+        if(action==='jobs') return json({job:await photo.cancel(organizationId,path[6]!)});
+        if(action==='approvals') return json(await photo.releaseApproval(organizationId,path[6]!));
+      }
+      return json({error:'Not found'},404);
+    }
 
     if (path.length === 5 && path[3] === 'm3') {
       if (!['local','test'].includes(env.APP_ENV ?? '') || !['127.0.0.1','localhost'].includes(url.hostname))
