@@ -1,5 +1,41 @@
 # Task tracker
 
+## M3 master review — 2026-10-25
+
+This current checkpoint qualifies the historical completion claims below. Actual HEAD is `28b3c42`; B3/H029 are committed. M3-02A/03A are uncommitted and independent acceptance remains deferred. See [consolidated review](../M3_ASTRA_MASTER_REVIEW.md).
+
+| ID | Status | Evidence / next acceptance |
+| --- | --- | --- |
+| M3-MASTER-REVIEW | DONE | Source review complete; fresh focused generation/Studio suites 11/11, boundaries/typecheck/diff checks PASS. Additional isolated probes reproduce G1–G4; S1–S5 and H031 conditions documented. No application/migration changes or remote operations. |
+| M3-LOCAL-INTEGRATION-FIX | IN_PROGRESS | Owner-authorized implementation, 2026-10-25 at 28b3c42. Correct G1–G4/S1–S5 and compose existing B3 for an authenticated local synthetic journey. Preserve all owner/agent changes and accepted invariants; no live provider or H031-B work. Independent QA follows developer verification. |
+| M3-02A-03A-INDEPENDENT-QA | NOT_STARTED | Owner deferred independent QA; focused tests in this review do not constitute full acceptance. Verify corrected integration, migration 0015 preservation, revocation races and browser-to-Worker behavior. |
+| H031-CONDITIONS | BLOCKED | Reviewer recommends APPROVE WITH SPECIFIC CONDITIONS C1–C8; owner acceptance still required before H031-B. Preserve consent expiry, correct state/routing/schema assumptions, select trusted runtime validation, bound capability access. No new R3 architecture document. |
+
+Historical task entries below are retained for provenance; do not interpret stale B3 BLOCKED rows as the current Git implementation state or developer DONE rows as independent acceptance.
+
+## M3-02A AI Content Drafting Foundation (2026-10-25)
+
+| ID | Status | Scope |
+| --- | --- | --- |
+| M3-02A-ADAPTER | DONE | Provider-neutral ContentGenerationAdapter with MockContentGenerationAdapter, deterministic SHA-256 prompt hash, multilingual authentic English, Telugu, and Hindi generation, bounded 3 variants, max 5 hashtags, prompt injection rejection, explicit synthetic metadata. Verified in tests/content-generation.test.ts. |
+| M3-02A-QUOTA-DB | DONE | Additive migration 0015_ai_draft_generation.sql (content_generation_usage, content_generation_events, schema marker), ContentGenerationStore atomic increment with 10 requests/day per org ceiling, privacy-preserving audit ledger. Concurrency safe. Verified in tests/content-generation.test.ts. |
+| M3-02A-API | DONE | POST /api/organizations/:org/drafts/generate and GET /api/organizations/:org/drafts/quota with strict input parsing, RBAC gating (owner/admin write access), 429 quota exhaustion, and integration with draft CRUD. |
+| M3-02A-STUDIO-UI | DONE | AIDraftingDialog.tsx with focus containment, Escape key, light/dark themes, 320px–768px responsive layout, live character counter (2,200 chars), variant selection, and direct save to content_drafts. Verified in scripts/ui-test.mjs (20/20 checks). |
+| M3-02A-VERIFY | DONE | Full verification: 205/205 unit tests pass (176s), 20/20 UI tests pass (29s), npm run check PASS, node scripts/smoke-synthetic.mjs PASS, git diff --check clean. Zero external model calls. Ready for owner review. |
+
+## H030 Local Application Acceptance & Real Publishing Gap Assessment (2026-10-25)
+
+| ID | Status | Scope |
+| --- | --- | --- |
+| H030-ACCEPTANCE-GAP | DONE | QA & Integration Reviewer; verified full application end-to-end (250/250 checks: full 198/198, focused B3 33/33, UI 19/19, smoke, staging, diff clean). Produced docs/H030_APPLICATION_ACCEPTANCE_GAP_ASSESSMENT.md with 5-phase prioritized real publishing path. GO for activation preparation; live calls/deploys remain NO-GO. |
+| H031-A-ARCH | DONE | Lead Architect; delivered docs/H031_A_MEDIA_DELIVERY_ARCHITECTURE.md (Option B Worker capability route refined in H031-A-R1: configurable TTL, safe renewal, decoupled micro-lease, separated operational switches, positive JPEG/sRGB gate, cost corrections, kid key rotation). Awaiting owner approval for H031-B. |
+| H031-B-DEV | BLOCKED | Requires owner approval of H031-A architecture; implementation of GET /media/egress/:token and Meta crawler ingress. |
+| M3-LIVE-P1-MEDIA-EGRESS | IN_PROGRESS | Subsumes H031-A (architecture complete) and H031-B (pending owner approval). |
+| M3-LIVE-P2-OAUTH-UI | NOT_STARTED | Phase 2: Studio "Upgrade to Publishing" OAuth button & Professional Account ID discovery. |
+| M3-LIVE-P3-STUDIO-UI | NOT_STARTED | Phase 3: Studio PublishingModal.tsx (manifest display, explicit owner consent checkbox, UTC schedule picker, job status). |
+| M3-LIVE-P4-TRANSPORT | NOT_STARTED | Phase 4: Meta v25.0 live transport adapter under INSTAGRAM_PUBLISHING_ENABLED and owner authorization kill-switch. |
+| M3-LIVE-P5-TEST-POST | NOT_STARTED | Phase 5: First single owner-approved real photo publication on authorized tester account. |
+
 ## H028-B2 owner-authorized development (2026-10-25)
 
 | ID | Status | Scope |

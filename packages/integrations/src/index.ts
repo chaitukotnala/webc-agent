@@ -43,3 +43,20 @@ export { MetaInstagramAdapter, INSTAGRAM_SCOPE, INSTAGRAM_PUBLISHING_SCOPES, INS
   type InstagramPublishAdapter, type InstagramLongLivedToken, type InstagramAccountType,
   type InstagramPublishGrant, type InstagramPublishProfile } from './instagram.ts';
 export {MetaInstagramPhotoAdapter,type PhotoProvider,type PhotoContext,type PhotoOutcome,type ContainerState} from './instagram-photo.ts';
+export {
+  MockContentGenerationAdapter,
+  generationInputSchema,
+  generationLanguages,
+  generationTones,
+  generationObjectives,
+  generationLengths,
+  type ContentGenerationAdapter,
+  type GenerationInput,
+  type GenerationOutput,
+  type GenerationMetadata,
+  type SuggestionVariant,
+  type GenerationLanguage,
+  type GenerationTone,
+  type GenerationObjective,
+  type GenerationLength
+} from './content-generation.ts';

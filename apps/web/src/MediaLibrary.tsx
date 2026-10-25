@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import {AuthenticatedImage} from './AuthenticatedImage.tsx';
 
 export interface MediaAsset {
   id: string;
@@ -564,11 +565,11 @@ export function MediaLibrary({ org, canManage, isOwner, api }: MediaLibraryProps
             return (
               <article className="media-card" key={asset.id}>
                 <div className="media-thumbnail-container">
-                  <img
-                    src={fileUrl}
+                  <AuthenticatedImage
+                    api={api}
+                    path={fileUrl}
                     alt={asset.filename}
                     className="media-thumbnail"
-                    loading="lazy"
                   />
                   <span className="media-badge">Cleaned</span>
                 </div>

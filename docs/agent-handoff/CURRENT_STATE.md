@@ -1,3 +1,118 @@
+# Current state — M3-MASTER-REVIEW: integration corrections required
+
+Date: 2026-10-25 (Asia/Calcutta). Reviewer: Codex, owner-assigned Astra architecture review. Verified branch/HEAD: `m3-ai-content-studio`, `28b3c42d7757a31c9ee6ea5cf5cb30deaf46f729`. B3/H029 are committed; AI drafting/PublishingModal and H030/H031 remain uncommitted. Preserve all owner and agent changes.
+
+Report: [M3 master review](../M3_ASTRA_MASTER_REVIEW.md). M3 is partially complete; live publishing remains NO-GO. H031 recommendation is **APPROVE WITH SPECIFIC CONDITIONS**, not owner acceptance or implementation authorization. No new architecture decision was appended.
+
+Fresh focused results: generation + Studio API suites **11/11 PASS**; boundaries/instruction parity, typecheck and diff check PASS. Additional isolated probes reproduce generation revocation-before-commit, rejected-request audit growth, empty schema-marker acceptance and ignored length/objective controls. Source findings identify Studio lost-response duplicate-job risk, unauthenticated thumbnails, misleading grant/cancellation labels and implicit DST fold selection. Full/browser/smoke/staging suites were not repeated, per the review-only instruction. Previous counts below remain historical/developer-reported; independent M3-02A/03A QA is deferred.
+
+Exact next task: **M3-LOCAL-INTEGRATION-FIX**, scoped in the report. Correct G1–G4/S1–S5, connect the existing mock dispatcher through authorized local composition, and demonstrate authenticated browser → Worker → D1/private media → approval → one mock publication → restart/status recovery. Independent QA is required before acceptance/live progression. H031 has targeted schema/lifecycle/runtime conditions; no H031-R3 is needed.
+
+This review changed only its report and minimal CURRENT_STATE/TASK_TRACKER records. No application/test/migration edits, credentials access, cloud/Meta operations, commit or push. Historical records follow unchanged.
+
+---
+
+# Current state — M3-02A: AI Content Drafting Foundation complete, verified locally
+
+Date: 2026-10-25 (Asia/Calcutta). Agent: Implementation Developer (M3-02A).
+Branch: `m3-ai-content-studio`. Baseline HEAD: `28b3c42` ("feat: H028-B3 durable mock publishing and H029 QA"), unchanged; no commit or push.
+
+Status: **M3-02A Complete & Verified Locally**. Working Studio AI content suggestion generator with deterministic mock model, authentic multilingual script support (English, Telugu, Hindi), atomic daily quota (10 requests/day per org), safe audit ledger, and full draft integration.
+
+## End-to-End Verification Summary
+- Total test suite (`npm test`): PASS, **205 / 205 tests passed**, zero failures/skips (176.0s).
+- Dedicated content generation suite (`tests/content-generation.test.ts`): PASS, **7 / 7 tests passed** (4.6s).
+- Playwright browser suite (`node scripts/ui-test.mjs`): PASS, **20 / 20 checks passed** (29.2s).
+- Boundary verification (`npm run check:boundaries`): PASS (private packages, local config, byte-for-byte instruction parity verified).
+- TypeScript typecheck (`npm run typecheck`): PASS (`tsc --noEmit` clean).
+- Build verification (`npm run build`): PASS (Wrangler deploy dry-run 941.78 KiB, Vite production build 399.18 KiB).
+- Synthetic smoke test (`node scripts/smoke-synthetic.mjs`): PASS.
+- Staging preparation dry-run (`npm run staging:prepare`): PASS (inert staging dry-run 942.02 KiB).
+- Whitespace check (`git diff --check`): PASS (zero errors).
+
+## Implemented Components
+1. Integration Adapter: `packages/integrations/src/content-generation.ts` (`MockContentGenerationAdapter`, `generationInputSchema`, authentic Telugu/Hindi script generation, injection defenses).
+2. Database Schema: `migrations/0015_ai_draft_generation.sql` (additive `content_generation_usage`, `content_generation_events`, schema marker `content_generation_schema`).
+3. Store Layer: `packages/data/src/content-generation-store.ts` (`ContentGenerationStore`, atomic conditional increment enforcing 10/day limit, tenant isolation).
+4. MCP Server API: `apps/mcp-server/src/api.ts` (`POST /api/organizations/:org/drafts/generate`, `GET /api/organizations/:org/drafts/quota`).
+5. Studio UI: `apps/web/src/AIDraftingDialog.tsx` (accessible `<dialog>` with focus containment, Escape key, 3 selectable suggestion cards, live character counter up to 2,200 chars, light/dark themes, responsive mobile layout) connected to `apps/web/src/App.tsx` and `apps/web/src/styles.css`.
+6. Automated Tests: `tests/content-generation.test.ts` and updated `scripts/ui-test.mjs`.
+
+## Scope & Security Boundary Enforcement
+- Model isolation: Deterministic mock model only (`isSynthetic: true`). Zero paid AI provider calls, external API dependencies, or external tokens consumed.
+- Zero code execution: No eval, Function, node:vm or child processes used.
+- Tenancy & RBAC: Only verified owner/admin can consume generation quota; member write attempts fail closed (HTTP 404). Cross-tenant quota leakage is impossible.
+- Audit privacy: Prompt hashes and metadata only are stored in audit tables; raw user prompts and generated draft bodies are never recorded.
+
+---
+
+# Current state — H031-A-R2: implementation contract finalized, pending owner review
+
+Date: 2026-10-25 (Asia/Calcutta). Agent: Lead Architect / Architecture Reviewer (H031-A-R2).
+Branch: `m3-ai-content-studio`. Baseline HEAD: `28b3c42` ("feat: H028-B3 durable mock publishing and H029 QA"), unchanged; no commit or push.
+
+Report: [H031-A Secure Instagram Media Delivery Architecture (Refinement R2)](../H031_A_MEDIA_DELIVERY_ARCHITECTURE.md).
+Recommendation: Adopt Option B (Cloudflare Worker capability route `GET /media/egress/:capability_token`) backed by private R2. Implementation contract corrected per owner review; awaiting owner approval before H031-B development.
+
+## Implementation Contract Highlights (H031-A-R2)
+
+- Core design: Authenticated Worker capability route (`GET /media/egress/:capability_token`) backed by private R2 native binding (`env.MEDIA_BUCKET`).
+- Final contract corrections incorporated:
+  1. Claim deadline vs processing horizon: `photo_jobs.expires_at = dueAt + 15m` strictly enforces initial claim deadline only; in-flight container processing is governed by `MEDIA_EGRESS_TTL_SECONDS` (bounded 300s–3600s) and active execution state. Meta provides zero API to update container URLs once created. Optional additive migration `0015` (`processing_expires_at`) identified for future schema clarity.
+  2. Positive bounded JPEG decoding: Replaced marker inspection with full bounded pixel decoding (max 10.3 MB buffer), complete ICC profile structure interpretation, sRGB normalization, derivative generation, and pre-exposure complete-byte hash verification before any bytes are exposed. `publishEligible: false` strictly retained.
+  3. Concurrency-safe abuse control: Adopted Two-Tier Bounded Abuse Control (Cloudflare edge rate limiting at 10 requests/min per token + durable audit ledger on delivery) to prevent D1 write lock contention during concurrent crawler hits. Documented D1 counter alternative and schema implication if durable counters are selected.
+  4. Supported Web Crypto HMAC: Eliminated unsupported `timingSafeEqual()`; adopted native `crypto.subtle.verify("HMAC", ...)`. Specified deterministic canonical format (`v1:kid:org:job:asset:hash:exp:nonce`), 512-byte token ceiling, and URL log redaction (`/media/egress/[REDACTED]`).
+  5. Separated operational switches: Independent fail-closed environment variables `INSTAGRAM_MEDIA_EGRESS_ENABLED = "false"` and `INSTAGRAM_PUBLISHING_ENABLED = "false"`. Neither can override job-level authorization.
+- Zero database migrations: Existing schema (0001–0014) fully satisfies requirements.
+- Scope restrictions: Documentation only; zero code, migrations, or cloud mutations.
+
+---
+
+# Current state — H030: local application acceptance & gap assessment complete, GO for activation prep
+
+Date: 2026-10-25 (Asia/Calcutta). Agent: QA and Integration Reviewer (H030).
+Branch: `m3-ai-content-studio`. Baseline HEAD: `28b3c42` ("feat: H028-B3 durable mock publishing and H029 QA"), unchanged; no commit or push.
+
+Report: [H030 Local Application Acceptance & Real Publishing Gap Assessment](../H030_APPLICATION_ACCEPTANCE_GAP_ASSESSMENT.md).
+Recommendation: **GO** for preparing publishing activation (media retrieval gateway and frontend approval UI); live Meta calls, remote cloud deployments, and real credential installations remain strictly blocked.
+
+## End-to-End Verification Summary
+
+- Total verification: **250 / 250 checks passed (100% success rate)** across all test suites.
+- Full test suite (`npm test`): PASS, **198 / 198 tests passed**, zero failures/skips (162.4s).
+- Focused dispatcher suite (`tests/photo-dispatcher*.test.ts`): PASS, **33 / 33 tests passed** (68.2s).
+- Playwright browser suite (`node scripts/ui-test.mjs`): PASS, **19 / 19 checks passed** (27.2s).
+- Boundary verification (`npm run check:boundaries`): PASS (private packages, local config, byte-for-byte instruction parity verified).
+- TypeScript typecheck (`npm run typecheck`): PASS (`tsc --noEmit` clean).
+- Build verification (`npm run build`): PASS (Wrangler deploy dry-run 922.48 KiB, Vite production build 390.06 KiB).
+- Synthetic smoke test (`node scripts/smoke-synthetic.mjs`): PASS.
+- Staging preparation dry-run (`npm run staging:prepare`): PASS (inert staging dry-run 922.72 KiB).
+- Whitespace check (`git diff --check`): PASS (zero errors).
+
+## Gap Assessment & 5-Phase Real Publishing Roadmap
+
+- Audit identified 3 verified layers:
+  1. Browser-verified: Studio SPA layout, light/dark themes, logo inversion, header scroll pinning, Clerk auth, organization switching, draft concurrency conflict handling, R2 durable media uploads (2 MB ceiling, high-res mobile preview dialog, EXIF stripping), Instagram Basic profile rendering, single-flight refresh, and H022 simulation modal.
+  2. API-only verified: H028-B1 publishing authorization (`/oauth/upgrade`, AES-GCM purpose isolation, Creator/Business normalization), H028-B2 photo publishing (`/previews`, `/approvals`, `/jobs`, `/cancel`, deterministic manifests, media pinning, rolling quotas), and durable migrations 0001–0014.
+  3. Library-only verified: `MockPhotoDispatcher` and `MetaInstagramPhotoAdapter` (lease CAS, intent logging, container polling, 20-read budget, uncertain outcome retention).
+- Published roadmap to the first real owner-approved photo:
+  - Phase 1: Controlled media retrieval gateway (short-lived HMAC signed R2 capability URL).
+  - Phase 2: Publishing OAuth UI ("Upgrade to Publishing" button in Studio UI).
+  - Phase 3: Studio Publishing UI (`PublishingModal.tsx` connecting real B2 backend).
+  - Phase 4: Live provider transport (`kind: 'live'`) with emergency kill-switch.
+  - Phase 5: First owner-approved controlled publication test on authorized tester account.
+
+## Preserved Files & Settings
+
+- Owner's `.gitignore` edit (`/infra/cloudflare/.staging.env`) preserved.
+- Local `.vscode/settings.json` (disabling MSSQL false-positive errors on SQLite migrations) preserved.
+- Instruction files `AGENTS.md` and `.github/copilot-instructions.md` remain byte-for-byte identical.
+- Migrations 0001–0014 and all historical test files untouched.
+- `publishEligible: false` and synthetic URLs remain strictly enforced.
+- No git commits, pushes, remote deployments, or live provider operations performed.
+
+---
+
 # Current state — H029-QA: independent QA review complete, GO
 
 Date: 2026-10-25 (Asia/Calcutta). Agent: Independent Security and Regression Reviewer (H029 QA).

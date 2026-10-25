@@ -1050,3 +1050,101 @@ Decision: Recommendation is GO for local H028-B3 implementation acceptance. All 
 Consequences: H028-B3 is verified and ready for project owner review. Remote deployments, live Instagram publishing, cloud R2 mutations, and real credentials remain strictly blocked. `publishEligible: false` remains hardcoded in all manifests and previews.
 
 Sources: docs/H029_INDEPENDENT_QA_REPORT.md; docs/H028_B3_IMPLEMENTATION.md; docs/H025_B_INSTAGRAM_PUBLISHING_ARCHITECTURE.md; tests/photo-dispatcher-review.test.ts; tests/photo-dispatcher.test.ts. Owner .gitignore preserved.
+
+
+## D038 — H030 Local Application Acceptance and Real Publishing Gap Assessment: GO for Activation Prep (2026-10-25)
+
+Agent: QA and Integration Reviewer (H030). Actual baseline: m3-ai-content-studio, 28b3c42 ("feat: H028-B3 durable mock publishing and H029 QA").
+
+Context/evidence: Audited the entire local WebC Agent application end-to-end to distinguish browser-verified capabilities from API-only/library-only capabilities, and identified the minimum remaining engineering needed before the first owner-approved real Instagram photo publication. Executed 198/198 full tests, 33/33 focused dispatcher tests, 19/19 Playwright browser checks, synthetic smoke, staging preparation dry-run, and git diff checks. All 250 checks passed with 100% success rate.
+
+Findings:
+1. Browser verified: Studio SPA layout, light/dark themes, logo inversion, header scroll pinning, Clerk auth, organization switching, draft concurrency conflict handling, R2 durable media uploads (2 MB ceiling, high-res mobile preview dialog, EXIF stripping), Instagram Basic profile rendering, single-flight refresh, and H022 simulation modal.
+2. API-only verified: H028-B1 publishing authorization (/oauth/upgrade, AES-GCM purpose isolation, Creator/Business normalization), H028-B2 photo publishing (/previews, /approvals, /jobs, /cancel, deterministic manifests, media pinning, rolling quotas), and durable migrations 0001–0014.
+3. Library-only verified: MockPhotoDispatcher and MetaInstagramPhotoAdapter (lease CAS, intent logging, container polling, 20-read budget, uncertain outcome retention).
+4. Real publishing gaps:
+   - Gap 1: Media retrieval egress gateway — R2 assets are private; Meta requires a public, signed, temporary HTTPS capability URL to fetch image bytes during container creation.
+   - Gap 2: Publishing OAuth UI — Studio UI lacks an "Upgrade to Publishing" button for instagram_business_content_publish consent.
+   - Gap 3: Studio Publishing UI — App.tsx still mounts legacy M3Simulation.tsx; real B2 approval, manifest inspection, schedule picker, and job monitoring UI are not mounted.
+   - Gap 4: Live provider transport and emergency kill-switch — MetaInstagramPhotoAdapter must support { kind: 'live' } gated behind INSTAGRAM_PUBLISHING_ENABLED and owner authorization.
+   - Gap 5: In-flight execution horizon vs initial claim deadline — decouple 15m claim timeout from multi-minute container polling and 429 backoff.
+   - Gap 6: Reconciled media ID retrieval from Meta media list.
+
+Decision: Recommendation is GO to begin Phase 1 (Media Egress Gateway), Phase 2 (Publishing OAuth UI), and Phase 3 (Studio Publishing UI) preparation. Remote Cloudflare deployment, live Meta Graph API calls, and credential installations remain strictly NO-GO until explicit owner authorization.
+
+Consequences: Clear, minimal 5-phase roadmap established to execute 1 single owner-approved Instagram photo publication without repeating completed engineering work.
+
+Sources: docs/H030_APPLICATION_ACCEPTANCE_GAP_ASSESSMENT.md; docs/H025_B_INSTAGRAM_PUBLISHING_ARCHITECTURE.md; docs/H029_INDEPENDENT_QA_REPORT.md; scripts/ui-test.mjs; tests/photo-dispatcher*.test.ts. Owner .gitignore and local .vscode/settings.json preserved.
+
+
+## D039 — H031-A Secure Instagram Media Delivery Architecture (Worker Capability Route) (2026-10-25)
+
+Agent: Lead Architect / Architecture Reviewer (H031-A). Status: Proposed for Owner Review. Actual baseline: m3-ai-content-studio, 28b3c42.
+
+Context/evidence: Evaluated delivery mechanisms for Meta's crawler (`facebookexternalhit`) to retrieve owner-approved JPEG bytes during container creation (`POST /{ig-user-id}/media`). R2 storage must remain strictly private. Compared Cloudflare Worker capability route against S3-compatible presigned URLs.
+
+Decision:
+1. Adopt Cloudflare Worker capability route (`GET /media/egress/:capability_token`) on the application origin, rejected S3 presigned URLs. S3 presigned URLs require long-lived root S3 credentials in Worker secrets, expose internal Cloudflare account/bucket topology, and cannot be revoked upon post-cancellation or account disconnect.
+2. Capability token: base64url HMAC-SHA256 signed payload encoding version, organization ID, job ID, asset ID, expected SHA-256 hash, 15-minute expiration timestamp, and 16-byte random nonce.
+3. Decouple from 30-second dispatcher micro-lease: Meta fetches image bytes asynchronously, often seconds to minutes after container creation. Requiring an active 30s dispatcher execution lease would cause false-positive fetch rejections while the dispatcher polls container status. The route authorizes retrieval based on durable job lifecycle and D1 invalidations: job must be uncompleted, in state queued/scheduled/claimed/creating/processing, media reference pin active, and zero records in `photo_job_invalidations`.
+4. Instant revocation: job cancellation or Instagram disconnect immediately invalidates retrieval; the route returns HTTP 410 Gone / 404 Not Found without touching R2.
+5. Zero new database migrations: existing D1 schema (migrations 0001–0014) contains all required state tracking and foreign key relationships.
+6. Minimal file changes for H031-B: limited to `media-routes.ts`, `photo-dispatcher.ts`, `staging-ingress.ts`, `api.ts`, and `instagram-photo.ts`.
+
+Consequences: Architecture proposal complete in docs/H031_A_MEDIA_DELIVERY_ARCHITECTURE.md. Zero application code or migration changes implemented. Awaiting owner review before H031-B implementation.
+
+Sources: docs/H031_A_MEDIA_DELIVERY_ARCHITECTURE.md; docs/H025_A_R2_ARCHITECTURE.md; docs/H025_B_INSTAGRAM_PUBLISHING_ARCHITECTURE.md; docs/H030_APPLICATION_ACCEPTANCE_GAP_ASSESSMENT.md. Owner .gitignore and local .vscode/settings.json preserved.
+
+
+## D040 — H031-A-R1 Targeted Architecture Refinement (Media Delivery Hardening) (2026-10-25)
+
+Agent: Lead Architect / Architecture Reviewer (H031-A). Status: Proposed for Owner Review. Actual baseline: m3-ai-content-studio, 28b3c42.
+
+Context/evidence: Refined the H031-A media delivery architecture to address five targeted owner requirements: configurable bounded TTL, operational switch separation, positive JPEG/sRGB validation, cost accounting corrections, and capability security details.
+
+Decision:
+1. Configurable TTL & safe renewal: Default `MEDIA_EGRESS_TTL_SECONDS = 900` (15m), bounded within [300, 3600]. Safe token renewal allowed during retries within read/attempt ceilings; renewal strictly prohibited in uncertain states (`create_unknown`, `publish_unknown`).
+2. Separated operational controls: Two independent fail-closed environment variables defaulting to `"false"`: `INSTAGRAM_MEDIA_EGRESS_ENABLED` (Worker media capability route) and `INSTAGRAM_PUBLISHING_ENABLED` (Meta Graph API mutations). Neither switch can override job-level authorization.
+3. Positive JPEG & sRGB gate: Mandatory verification of 3-component YCbCr, APP2 ICC profile sRGB validation, and rejection of CMYK/wide-gamut profiles. `publishEligible: false` remains strictly hardcoded until server-side gates pass independent verification.
+4. Corrected cost accounting: Explicitly accounted for Worker request invocations, CPU streaming wall time, D1 read/write units, and R2 Class B operations alongside free internal egress bandwidth.
+5. Hardened capability security: Added `kid` header for zero-downtime key rotation, `timingSafeEqual` constant-time verification, URL log redaction (`/media/egress/[REDACTED]`), 10-request replay ceiling, strict `no-store` headers, and D1/R2 fail-closed behavior (HTTP 503 on infrastructure failure; stream abort on hash mismatch).
+
+Consequences: Refined architecture document in docs/H031_A_MEDIA_DELIVERY_ARCHITECTURE.md. Zero code, migrations, or cloud mutations implemented. Awaiting owner approval before H031-B development.
+
+Sources: docs/H031_A_MEDIA_DELIVERY_ARCHITECTURE.md; docs/agent-handoff/DECISIONS.md (D039). Owner .gitignore and local .vscode/settings.json preserved.
+
+
+## D041 — H031-A-R2 Implementation Contract Corrections (2026-10-25)
+
+Agent: Lead Architect / Architecture Reviewer (H031-A-R2). Status: Proposed for Owner Review. Actual baseline: m3-ai-content-studio, 28b3c42.
+
+Context/evidence: Owner review of H031-A-R1 identified four contract issues: capability lifetime vs job deadline conflict, trusted JPEG validation depth, concurrency-safe request accounting, and Web Crypto verification syntax.
+
+Decision:
+1. Disentangled deadlines: `photo_jobs.expires_at = dueAt + 15m` governs initial claim eligibility only; in-flight container processing is governed by `MEDIA_EGRESS_TTL_SECONDS` (bounded 300s–3600s) and active execution state. Meta provides zero API to update container URLs once created. Optional additive schema change `ALTER TABLE photo_executions ADD COLUMN processing_expires_at INTEGER;` identified for H031-B if desired.
+2. Positive bounded JPEG decoding: Explicitly requires full pixel rasterization (max 10.3 MB buffer), complete ICC structure parsing, sRGB normalization, derivative generation, and complete-byte hash verification before any bytes are exposed. `publishEligible: false` strictly retained.
+3. Concurrency-safe abuse control: Adopted Two-Tier Bounded Abuse Control (Cloudflare edge rate limiting at 10 requests/min per token + durable audit ledger on delivery) to prevent D1 write coordination latency during concurrent crawler hits. Documented D1 counter alternative and schema implication if durable counters are selected.
+4. Cryptographic contract: Replaced unsupported `timingSafeEqual()` with native Web Crypto `crypto.subtle.verify("HMAC", ...)`. Specified deterministic canonical format (`v1:kid:org:job:asset:hash:exp:nonce`), 512-byte token ceiling, and URL log redaction.
+
+Consequences: Refined contract in docs/H031_A_MEDIA_DELIVERY_ARCHITECTURE.md. Zero application code or migrations implemented. Awaiting owner review before H031-B development.
+
+Sources: docs/H031_A_MEDIA_DELIVERY_ARCHITECTURE.md; docs/agent-handoff/DECISIONS.md (D040). Owner .gitignore and local .vscode/settings.json preserved.
+
+
+## D042 — M3-02A AI Content Drafting Foundation (Deterministic Mock Model, Multilingual Unicode, and Atomic Daily Quota) (2026-10-25)
+
+Agent: Implementation Developer (M3-02A). Status: Accepted & Verified Locally. Actual baseline: m3-ai-content-studio, 28b3c42.
+
+Context/evidence: Implemented M3-02 AI drafting foundation per Astra's M3 Implementation Brief. Delivers an end-to-end local Studio feature for generating, reviewing, editing, and saving structured content suggestions without external AI provider calls, paid tokens, or network egress.
+
+Decision:
+1. Provider-neutral adapter: Created `ContentGenerationAdapter` interface and `MockContentGenerationAdapter` with deterministic SHA-256 prompt hashing. Always returns 3 structured variants (hook, caption, call to action, up to 5 hashtags) with explicit synthetic metadata (`isSynthetic: true`, `model: 'mock-content-v1'`).
+2. Multilingual authenticity: Supported English (`en`), Telugu (`te`, `\u0C00-\u0C7F`), and Hindi (`hi`, `\u0900-\u097F`) with genuine Unicode script and culturally adapted phrasing. Output strictly avoids fabricated prices, discounts, fake testimonials, or unauthorized business claims.
+3. Input validation & injection resistance: Schema-enforced length bounds (topic 3–200 chars, facts max 500 chars). Rejects prompt-injection patterns (system prompt overrides, script injection, SQL injection) before processing.
+4. Concurrency-safe atomic quota: Migration 0015 introduces additive tables `content_generation_usage` and `content_generation_events`. Atomic D1 statement (`INSERT ... ON CONFLICT(organization_id, day) DO UPDATE SET request_count = request_count + 1 WHERE request_count < 10 RETURNING request_count`) enforces a strict ceiling of 10 requests per organization per UTC day under high concurrency.
+5. Privacy-preserving audit ledger: `content_generation_events` records prompt SHA-256 hash, actor ID, language, tone, and variant counts; raw user prompts and generated draft bodies are never stored in audit tables.
+6. Accessible Studio UI: Implemented `AIDraftingDialog.tsx` with native `<dialog>` focus containment, keyboard navigation, light/dark theme compliance, 320px–768px responsive grid, live character counter (up to 2,200 chars), variant selection, and direct persistence to `content_drafts`.
+
+Consequences: M3-02A local foundation complete. Full unit test suite expanded to 205/205 PASS, Playwright UI suite expanded to 20/20 PASS, TypeScript and boundary checks clean. Zero external model calls or remote cloud mutations.
+
+Sources: docs/M3_IMPLEMENTATION_BRIEF.md; packages/integrations/src/content-generation.ts; migrations/0015_ai_draft_generation.sql; packages/data/src/content-generation-store.ts; apps/web/src/AIDraftingDialog.tsx.

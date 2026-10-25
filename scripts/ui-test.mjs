@@ -44,6 +44,7 @@ try {
   const jsonRequests = [];
   let m3Jobs = [];
   let mediaAssets = [];
+  let publishingJobs = [];
 
   await page.route('**/*',async route => {
     const url = new URL(route.request().url());
@@ -155,6 +156,87 @@ try {
     } else if (path.includes('/instagram/connections/conn-1') && method === 'DELETE') {
       instagramConnections = [];
       result = { disconnected: true };
+    } else if (path.includes('/instagram/publishing/')) {
+      if (path.endsWith('/capability') && method === 'GET') {
+        result = {capability:{canPublish:true,publishingAccountId:'synth-pub-acc-1',reasons:[]}};
+      } else if (path.endsWith('/previews') && method === 'POST') {
+        const input = route.request().postDataJSON();
+        const draft = drafts.find(d => d.id === input.draftId) || { id: input.draftId, version: 1, body: 'Synthetic caption' };
+        result = {
+          manifest: {
+            schemaVersion: 1,
+            kind: 'PHOTO',
+            organizationId: 'org-studio',
+            draftId: draft.id,
+            draftVersion: draft.version,
+            connectionId: input.connectionId,
+            connectionGeneration: 1,
+            publishingAccountId: 'synth-pub-acc-1',
+            grantVersion: 1,
+            assetId: input.assetId,
+            assetSha256: 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90',
+            caption: draft.body,
+            scheduledUtc: input.scheduledUtc,
+            timeZone: input.timeZone,
+            consentVersion: 'photo-publish-v1'
+          },
+          digest: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+          publishEligible: false,
+          dispatchEnabled: false,
+          warning: 'Private media validation only; Meta delivery remains blocked.'
+        };
+      } else if (path.endsWith('/approvals') && method === 'POST') {
+        result = { id: 'approval-synth-1', digest: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', expiresAt: Date.now() + 900000, publishEligible: false };
+      } else if (path.endsWith('/jobs') && method === 'POST') {
+        const newJob = { id: 'job-synth-1', approval_id: 'approval-synth-1', state: 'queued', due_at: Date.now(), expires_at: Date.now() + 900000, fingerprint: 'fp-synth-123' };
+        publishingJobs = [newJob];
+        result = { job: newJob };
+      } else if (path.endsWith('/jobs') && method === 'GET') {
+        result = { jobs: publishingJobs, dispatchEnabled: false };
+      } else if (path.includes('/jobs/') && path.endsWith('/cancel') && method === 'POST') {
+        if (publishingJobs.length) publishingJobs[0] = { ...publishingJobs[0], state: 'canceled' };
+        result = { job: publishingJobs[0] || { id: 'job-synth-1', state: 'canceled' } };
+      } else {
+        status = 404; result = { error: 'Not found' };
+      }
+    } else if (path.endsWith('/drafts/quota') && method === 'GET') {
+      result = { quota: { used: 1, limit: 10, remaining: 9, day: '2026-10-25' } };
+    } else if (path.endsWith('/drafts/generate') && method === 'POST') {
+      const input = route.request().postDataJSON();
+      result = {
+        variants: [
+          {
+            id: 'a',
+            hook: 'Elevate your morning ritual ☕',
+            caption: 'Experience handcrafted cold brew brewed fresh.',
+            callToAction: 'Try it this weekend at our studio.',
+            hashtags: ['#ColdBrew', '#CoffeeLovers', '#ArtisanCoffee']
+          },
+          {
+            id: 'b',
+            hook: 'Fresh flavors await!',
+            caption: 'Discover the art of slow-brewed organic beans.',
+            callToAction: 'Link in bio for tasting sessions.',
+            hashtags: ['#SpecialtyCoffee', '#MorningVibe']
+          },
+          {
+            id: 'c',
+            hook: 'Brewed to perfection.',
+            caption: 'A smoother, richer way to enjoy your daily cup.',
+            callToAction: 'Visit us today.',
+            hashtags: ['#CoffeeTime', '#WeekendVibes']
+          }
+        ],
+        metadata: {
+          model: 'mock-content-v1',
+          isSynthetic: true,
+          policyVersion: 'm3-content-policy-v1',
+          promptHash: 'hash-synth-123',
+          language: input.language || 'en',
+          generatedAt: Date.now()
+        },
+        quota: { used: 2, limit: 10, remaining: 8, day: '2026-10-25' }
+      };
     } else if (path.endsWith('/drafts') && method === 'GET') {
       result = { drafts: path.includes('org-studio') ? drafts : [] };
       if (delayStudio && path.includes('org-studio')) await new Promise(r=>setTimeout(r,500));
@@ -162,7 +244,7 @@ try {
       if (failedSave) { status = 500; result = { error:'Synthetic failure' }; }
       else {
         const input = route.request().postDataJSON();
-        drafts.push({ ...input,id:'draft-1',provider:'instagram',status:'draft',version:1 });
+        drafts.push({ ...input,id:'draft-'+(drafts.length+1),provider:'instagram',status:'draft',version:1 });
         result = { draft: drafts.at(-1) };
       }
     } else if (path.endsWith('/drafts/draft-1') && method === 'PATCH') {
@@ -508,12 +590,113 @@ try {
   await page.getByRole('heading', { name: 'The Creative Studio', exact: true }).waitFor();
   check('Media library uploads JPEG, verifies metadata stripping, displays clean card, and deletes without overflow');
 
+  // AI Assistant Drafting Dialog test
+  await page.getByRole('button', { name: '✨ AI Assistant', exact: true }).click();
+  const aiDialog = page.getByRole('dialog');
+  await aiDialog.waitFor();
+  await page.getByRole('heading', { name: 'Draft with AI Suggestions', exact: true }).waitFor();
+  await page.getByText('Quota: 9 / 10 today').waitFor();
+
+  // Test responsive viewport on AI Dialog
+  for (const width of [320, 375, 390, 430]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(50);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true,
+      `Horizontal overflow detected at ${width}px in AI Drafting Dialog`);
+  }
+  await page.setViewportSize({ width: 1440, height: 1100 });
+
+  // Fill brief and generate suggestions
+  await page.getByPlaceholder('e.g. Announcing our new weekend filter coffee tasting session').fill('Weekend specialty coffee cupping session');
+  await page.getByRole('button', { name: '✨ Generate 3 Suggestions', exact: true }).click();
+
+  // Verify variants rendered
+  await page.locator('.ai-variant-hook').filter({ hasText: 'Elevate your morning ritual ☕' }).waitFor();
+  await page.locator('.ai-variant-hook').filter({ hasText: 'Fresh flavors await!' }).waitFor();
+  await page.locator('.ai-variant-hook').filter({ hasText: 'Brewed to perfection.' }).waitFor();
+
+  // Select variant B
+  await page.locator('.ai-variant-card').filter({ hasText: 'Fresh flavors await!' }).click();
+  assert.equal(await page.getByLabel('Draft Title').inputValue(), 'Weekend specialty coffee cupping session (B)');
+
+  // Save as draft
+  await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
+  await aiDialog.waitFor({ state: 'hidden' });
+  await page.getByRole('heading', { name: 'Weekend specialty coffee cupping session (B)' }).waitFor();
+  check('AI Assistant generates suggestions, enforces daily quota, supports variant selection, and saves draft');
+
+  // Re-link Instagram connection for publishing workflow
+  await page.getByRole('button', { name: 'Connect Instagram', exact: true }).click();
+  await page.getByRole('heading', { name: 'Connected Instagram Account', exact: true }).waitFor();
+
+  // Populate ready media asset for publishing selection
+  mediaAssets = [{
+    id: 'asset-synth-1',
+    organization_id: 'org-studio',
+    actor_id: 'user_fixture',
+    filename: 'launch_banner.jpg',
+    mime_type: 'image/jpeg',
+    byte_size: 15420,
+    width: 1080,
+    height: 1080,
+    aspect_ratio: 1.0,
+    sha256_hash: 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90',
+    storage_key: 'org-studio/asset-synth-1.jpg',
+    status: 'ready',
+    created_at: Date.now(),
+    updated_at: Date.now()
+  }];
+
+  // Studio Publishing Workflow test
+  await page.getByRole('button', { name: 'Preview & Schedule' }).first().click();
+  const pubDialog = page.getByRole('dialog');
+  await pubDialog.waitFor();
+  await page.getByRole('heading', { name: 'Publish & Schedule Photo', exact: true }).waitFor();
+  await page.getByText('Review your content draft, select a validated image asset').waitFor();
+
+  // Test responsive check on Publishing Modal across mobile widths
+  for (const width of [320, 375, 390, 430]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(50);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true,
+      `Horizontal overflow detected at ${width}px in Publishing Modal`);
+  }
+  await page.setViewportSize({ width: 1440, height: 1100 });
+
+  // Generate canonical preview
+  await page.getByRole('button', { name: 'Generate Canonical Preview', exact: true }).click();
+  await page.getByRole('heading', { name: 'Canonical Publishing Preview', exact: true }).waitFor();
+  await page.getByText('Private media validation only; Meta delivery remains blocked.').waitFor();
+
+  // Check owner consent checkbox
+  const consentCheckbox = page.getByRole('checkbox');
+  await consentCheckbox.check();
+
+  // Approve and enqueue job
+  await page.getByRole('button', { name: 'Approve & Enqueue Job', exact: true }).click();
+  await page.getByRole('heading', { name: 'Active Publishing Job', exact: true }).waitFor();
+  await page.getByText('QUEUED').first().waitFor();
+
+  // Cancel job
+  await page.getByRole('button', { name: 'Cancel Publishing Job', exact: true }).click();
+  await page.getByText('CANCELED').first().waitFor();
+
+  // Close modal
+  await pubDialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await pubDialog.waitFor({ state: 'hidden' });
+  check('Studio publishing workflow generates canonical preview, captures owner consent, enqueues job, and cancels');
+
   assert.deepEqual(jsonContractViolations,[]);
   for (const expected of ['POST /api/organizations/:org/instagram/connections/conn-1/profile',
     'POST /api/organizations/:org/instagram/connections/conn-1/refresh',
     'DELETE /api/organizations/:org/instagram/connections/conn-1',
     'POST /api/organizations/:org/media/intent',
-    'DELETE /api/organizations/:org/media/asset-synth-1'])
+    'DELETE /api/organizations/:org/media/asset-synth-1',
+    'POST /api/organizations/:org/drafts/generate',
+    'POST /api/organizations/:org/instagram/publishing/previews',
+    'POST /api/organizations/:org/instagram/publishing/approvals',
+    'POST /api/organizations/:org/instagram/publishing/jobs',
+    'POST /api/organizations/:org/instagram/publishing/jobs/job-synth-1/cancel'])
     assert.ok(jsonRequests.includes(expected), expected);
   check('Every non-GET API request satisfies the Worker JSON contract, including Instagram profile/refresh/disconnect');
 

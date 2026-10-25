@@ -1,6 +1,8 @@
 import { useAuth, SignIn, useClerk } from '@clerk/react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { EditorDialog, type EditorSpec } from './EditorDialog.tsx';
+import { AIDraftingDialog } from './AIDraftingDialog.tsx';
+import { PublishingModal } from './PublishingModal.tsx';
 import { ThemeToggle } from './theme.tsx';
 import { M3Simulation } from './M3Simulation.tsx';
 import { MediaLibrary } from './MediaLibrary.tsx';
@@ -18,6 +20,7 @@ interface InstagramSetupStatus {
   provider: 'instagram';
   status: 'configured' | 'misconfigured' | 'not-configured';
   liveOAuthEnabled: boolean;
+  syntheticConnectionsAvailable?: boolean;
   firstAction: string;
   scope: string;
 }
@@ -94,6 +97,9 @@ function Workspace() {
   const [error, setError] = useState('');
   const [expired, setExpired] = useState(false);
   const [editor, setEditor] = useState<EditorSpec | null>(null);
+  const [showAIDrafting, setShowAIDrafting] = useState(false);
+  const [showPublishingModal, setShowPublishingModal] = useState(false);
+  const [publishingModalDraftId, setPublishingModalDraftId] = useState<string | null>(null);
   const [scrolled, setScrolled] = useState(false);
   const activeOrg = useRef(organizationId);
   activeOrg.current = organizationId;
@@ -122,6 +128,7 @@ function Workspace() {
       setExpired(true);
       throw new Error('Your sign-in session has expired. Sign in again to continue.');
     }
+    if(response.ok && headers.get('accept')==='image/jpeg')return await response.blob() as T;
     const data = await response.json() as T & { error?: string };
     if (!response.ok) throw new Error(data.error || 'The request could not be completed.');
     return data;
@@ -180,7 +187,7 @@ function Workspace() {
     setInstagramSetup(igResult);
 
     const currentOrg = organizations.find(o => o.id === orgId);
-    if (igResult?.liveOAuthEnabled && (currentOrg?.role === 'owner' || currentOrg?.role === 'admin')) {
+    if ((igResult?.liveOAuthEnabled || igResult?.syntheticConnectionsAvailable) && (currentOrg?.role === 'owner' || currentOrg?.role === 'admin')) {
       try {
         const conns = await api<{ connections: InstagramConnectionRecord[] }>(`${prefix}/instagram/connections`);
         if (activeOrg.current === orgId) {
@@ -391,6 +398,11 @@ function Workspace() {
     finally { setWorking(false); }
   }
 
+  function openPublishingWorkflow(draft?: Draft) {
+    setPublishingModalDraftId(draft?.id || (drafts[0]?.id ?? ''));
+    setShowPublishingModal(true);
+  }
+
   function editDraft(draft: Draft) {
     if (!selected) return;
     const org = selected.id;
@@ -473,6 +485,37 @@ function Workspace() {
     <main className="shell">
       <a className="skip-link" href="#workspace-content">Skip to workspace</a>
       {editor && <EditorDialog spec={editor} onClose={() => setEditor(null)} />}
+      {showAIDrafting && selected && (
+        <AIDraftingDialog
+          key={`${userId}:${selected.id}`}
+          org={selected.id}
+          api={api}
+          onClose={() => setShowAIDrafting(false)}
+          onDraftSaved={async () => {
+            await loadWorkspace(selected.id);
+          }}
+        />
+      )}
+      {showPublishingModal && selected && (
+        <PublishingModal
+          key={`${userId}:${selected.id}`}
+          actorId={userId ?? ''}
+          org={selected.id}
+          isOwner={selected.role === 'owner'}
+          drafts={drafts}
+          initialDraftId={publishingModalDraftId || undefined}
+          connections={instagramConnections}
+          profiles={instagramProfiles}
+          api={api}
+          onClose={() => {
+            setShowPublishingModal(false);
+            setPublishingModalDraftId(null);
+          }}
+          onJobCreated={async () => {
+            await loadWorkspace(selected.id);
+          }}
+        />
+      )}
       <header className={scrolled ? 'topbar scrolled' : 'topbar'}>
         <a className="wordmark" href="/" aria-label="WebC Agent home">
           <span className="logo-tile"><img className="brand-logo" src="/aiwebc-logo.png" alt="" /></span>
@@ -609,8 +652,16 @@ function Workspace() {
 
                 <div className="section-heading draft-heading">
                   <div><h2>Content drafts</h2><p>Review or preview text. Preview never publishes.</p></div>
-                  {canManageDrafts && <button className="primary-button" disabled={working}
-                    onClick={() => void createDraft()}>New draft</button>}
+                  {canManageDrafts && (
+                    <div className="draft-header-actions">
+                      <button className="outline-button preview-schedule-header-btn" disabled={working || drafts.length === 0}
+                        onClick={() => openPublishingWorkflow()}>Preview & Schedule</button>
+                      <button className="outline-button ai-assistant-button" disabled={working}
+                        onClick={() => setShowAIDrafting(true)}>✨ AI Assistant</button>
+                      <button className="primary-button" disabled={working}
+                        onClick={() => void createDraft()}>New draft</button>
+                    </div>
+                  )}
                 </div>
                 {drafts.length ? <div className="draft-list">
                   {drafts.map(draft => (
@@ -622,6 +673,10 @@ function Workspace() {
                           Preview
                         </button>
                         {canManageDrafts && <>
+                          <button className="outline-button preview-schedule-button" disabled={working}
+                            onClick={() => openPublishingWorkflow(draft)}>
+                            Preview & Schedule
+                          </button>
                           <button className="outline-button" disabled={working} onClick={() => void editDraft(draft)}>
                             Edit
                           </button>

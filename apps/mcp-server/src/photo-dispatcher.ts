@@ -41,7 +41,7 @@ export class MockPhotoDispatcher {
   private async owner(org:string) {await new Store(this.db,this.identity).principal(org,'manage');}
   private async checkSchema() {
     const hasSchema=await this.sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='photo_dispatch_schema'").first();
-    if(!hasSchema)throw new HttpError(503,'Dispatch schema unavailable');
+    if(!hasSchema || !await this.sql('SELECT version FROM photo_dispatch_schema WHERE version=1').first())throw new HttpError(503,'Dispatch schema unavailable');
   }
   private read(org:string,id:string) {return this.sql('SELECT * FROM photo_executions WHERE organization_id=? AND job_id=?',[org,id]).first<Execution>();}
   async status(org:string,id:string):Promise<PhotoDispatchStatus> {

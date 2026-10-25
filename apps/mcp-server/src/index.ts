@@ -4,12 +4,13 @@ import type { MediaEnv } from './media-config.ts';
 import { authenticate, HttpError, type Identity } from '@aiwebc/identity';
 import type { D1Database } from '@cloudflare/workers-types';
 import { handleApiRequest } from './api.ts';
+import {localStudioEnabled,localStudioSetup,type LocalStudioEnv} from './local-studio.ts';
 import { loadInstagramSetup, loadInstagramProviderSetup, type InstagramEnv } from './instagram-config.ts';
 import { handleInstagramCallbackRedirect, handleInstagramProviderRequest, isInstagramProviderPath } from './instagram-routes.ts';
 import { createAuthenticatedHandler, createHandler } from './server.ts';
 import { stagingConfig, authorizeStaging, stagingHeaders, checkStagingIngress, type StagingEnv } from './staging.ts';
 
-export interface Env extends InstagramEnv, StagingEnv, MediaEnv {
+export interface Env extends InstagramEnv, StagingEnv, MediaEnv, LocalStudioEnv {
   APP_ENV?: string;
   ALLOW_TEST_IDENTITY?: string;
   CLERK_JWT_KEY?: string;
@@ -105,8 +106,9 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const staging = stagingConfig(env);
     const testIdentityEnabled = isTestIdentityEnabled(env, url);
-    const instagram = await loadInstagramSetup(env);
-    const appOrigin = staging?.origin ?? (instagram.status === 'ready' ? instagram.runtime.origin : null);
+    const synthetic=localStudioEnabled(env,url);
+    const instagram = synthetic?await localStudioSetup(env,url):await loadInstagramSetup(env);
+    const appOrigin = staging?.origin ?? (!synthetic && instagram.status === 'ready' ? instagram.runtime.origin : null);
     if (staging ? url.origin !== staging.origin : ((!testIdentityEnabled && env.APP_ENV !== 'local') ||
         (!['http://127.0.0.1:8788', 'http://localhost:8788'].includes(url.origin) && url.origin !== appOrigin))
       )
@@ -121,7 +123,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       const ingressResponse = await checkStagingIngress(request, url, env);
       if (ingressResponse) return ingressResponse;
     }
-    if (instagram.status === 'ready' && url.origin === instagram.runtime.origin &&
+    if (!synthetic && instagram.status === 'ready' && url.origin === instagram.runtime.origin &&
         url.pathname === instagram.runtime.callbackPath)
       return handleInstagramCallbackRedirect(request, instagram.runtime, Date.now());
     // Meta posts form-encoded server-to-server callbacks without an Origin; HMAC is the only principal.
@@ -193,7 +195,9 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
         const identity = await resolveIdentity(safeRequest, env, url, appOrigin ? [appOrigin] : []);
         if (!identity) return responseWithCors(
           json({ error: 'Test identity is not available for application APIs' }, 403), origin);
-        return responseWithCors(await handleApiRequest(safeRequest, env, identity, { instagram }), origin);
+        const mockNow=synthetic&&env.LOCAL_STUDIO_NOW?Number(env.LOCAL_STUDIO_NOW):Date.now();
+        if(!Number.isSafeInteger(mockNow)||mockNow<=0)throw new HttpError(503,'Synthetic clock unavailable');
+        return responseWithCors(await handleApiRequest(safeRequest, env, identity, { instagram,...(synthetic?{now:()=>mockNow}:{}) }), origin);
       }
 
       if (testIdentityEnabled) {

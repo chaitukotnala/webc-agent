@@ -190,3 +190,4 @@ export { type MediaLimits } from './media-store.ts';
 export { MediaIntegrityError, verifyMediaBytes, type DurableMediaStorage,
   type ObjectIdentity, type ObjectReceipt, type CreateOutcome } from './media-storage.ts';
 export { R2MediaStorageAdapter } from './r2-media-storage.ts';
+export { ContentGenerationStore, type QuotaStatus } from './content-generation-store.ts';
