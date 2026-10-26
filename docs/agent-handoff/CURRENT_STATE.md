@@ -1,3 +1,44 @@
+# Current state — H031-B: capability verified; trusted JPEG dependency blocked
+
+Date: 2026-10-26 (Asia/Calcutta). Developer: Codex. Branch `m3-ai-content-studio`; baseline `6918515ffe1e6c2414a1e1672789917513fcb000`. Owner attachment authorizes H031-B with master-review C1–C8. Existing `.gitignore`, `.vscode/settings.json` and pre-existing documentation edits preserved. No commit/push or remote actions.
+
+Report: [H031-B implementation](../H031_B_IMPLEMENTATION_REPORT.md). Signed job-bound capabilities, private-R2 verified GET/HEAD ingress before Clerk, durable issuance hashes/request budgets/evidence, additive migration 0016, mock-dispatch injection and safe configuration are implemented. Original B2 approval expiry is preserved. Uncertain jobs retain pins. No real Meta transport, public bucket access or live activation.
+
+**Trusted JPEG decoding/color validation remains unavailable.** The shipped Worker fails closed even when flags are set true; `publishEligible:false` remains unchanged. Local capability tests inject an explicitly synthetic verifier, not sRGB proof. H031 activation is NO-GO until this dependency and independent security QA are accepted.
+
+Final `npm run check`: **236/236 PASS**, zero failed/skipped/canceled, 180.60s (including 22 new H031 + 33 B3 tests); typecheck, Worker/Vite builds and boundaries PASS. UI **21/21**, smoke, staging dry-run and diff check PASS. Integrated Studio **9/9 PASS** using temporary IPv6 loopback copies because the owner demo occupies IPv4 5173; standard command's port-conflict failures are recorded in the report. Initial full run also passed; final run includes the additional validator/hash-mutation guard. Logs: `work/h031-b/`, especially `check-final.log` and `local-studio-ipv6.log`.
+
+Changes: new capability signer, delivery service/config/trusted-verifier boundary, migration 0016, 22 focused tests and report; narrow Worker ingress and optional mock-dispatch factory; inert staging config/check updates and all three handoffs. No changes to migration files 0001–0015, dependencies or owner credentials. Historical 0001–0015 table snapshots and populated legacy simulation/media/grant/job records survive 0016; local foreign-key checks pass.
+
+Next: **H031-B-TRUSTED-JPEG** selects and proves a licensed, pinned decoder/color pipeline; **H031-B-INDEPENDENT-QA** reviews capability authorization, lifecycle, schema, buffers, logs and defaults. Developer recommendation: GO to independent foundation review; NO-GO for trusted-media completion or activation. Do not enable media delivery or begin live transport/other milestones. This checkpoint stops with the authorized fail-closed fallback clearly recorded.
+
+Historical checkpoints follow unchanged.
+
+---
+
+# Current state — M3-LOCAL-INTEGRATION-FIX: developer verification complete
+
+Date: 2026-10-26 (Asia/Calcutta). Developer: Codex. Branch: `m3-ai-content-studio`. Implementation baseline: `28b3c42`; actual HEAD on continuation: `6918515ffe1e6c2414a1e1672789917513fcb000`. The latter commit was created outside this run; no commit/push was performed here. Owner `.gitignore` and `.vscode/settings.json` are preserved.
+
+Report: [M3 local integration fixes](../M3_LOCAL_INTEGRATION_FIX.md). **G1–G4/S1–S5 corrected; GO to independent QA, not independent acceptance or live activation.** Atomic generation authorization/audit/readiness, meaningful mock controls/edit protection, recoverable submissions, authenticated thumbnails, verified capability labels, truthful execution/cancellation/history and explicit DST fold choice are implemented. The existing B3 dispatcher is composed only behind explicit local synthetic environment and signed-session gates. Real OAuth/publishing and public media retrieval remain disabled; accepted B1/B2/B3 authorization/expiry/pin invariants remain intact. No migration was added or modified.
+
+Actual completed developer checks:
+
+- `npm run check`: PASS, **214/214**, zero failures/skips; boundaries, TypeScript and both builds completed (193.15s test duration).
+- Focused generation/Studio/corrective regressions: **16/16 PASS**.
+- `node scripts/local-studio-test.mjs`: **9/9 PASS**, real authenticated local Worker/D1/R2/browser journey, lost successful enqueue response + reload, one mock publish, runtime restart/history, stale approval, role/tenant revocation, uncertain cancellation retention and zero provider network activity.
+- `node scripts/ui-test.mjs`: **21/21 PASS**; separate intercepted-API browser regression suite.
+- `node scripts/smoke-synthetic.mjs`: PASS, modern/legacy local Worker smoke.
+- `git diff --check`: PASS. Logs: ignored `work/m3-local-integration/`. The completed full-check log was verified after continuation; expired tool session does not mean the check was unfinished.
+
+Owner demo: `node scripts/wrangler.mjs build`, then `node scripts/local-studio.mjs`; open `http://127.0.0.1:5173`. Uses isolated synthetic signed credentials/data, no owner env files. Exact workflow and limits are in the report. Each demo invocation is fresh; Worker restart durability is covered within the integrated harness.
+
+Next: **M3-02A-03A-INDEPENDENT-QA** reviews `28b3c42..6918515` and final handoff changes. Focus on local gates, atomic revocation, response-loss recovery, browser context changes, media blobs, DST and unknown outcome retention. Existing manual reconciliation, unattended scheduling, trusted JPEG/sRGB and H031/live activation gaps remain explicitly unimplemented. This developer stops after verification; no H031-B or other milestone begins.
+
+Historical checkpoints follow unchanged.
+
+---
+
 # Current state — M3-MASTER-REVIEW: integration corrections required
 
 Date: 2026-10-25 (Asia/Calcutta). Reviewer: Codex, owner-assigned Astra architecture review. Verified branch/HEAD: `m3-ai-content-studio`, `28b3c42d7757a31c9ee6ea5cf5cb30deaf46f729`. B3/H029 are committed; AI drafting/PublishingModal and H030/H031 remain uncommitted. Preserve all owner and agent changes.

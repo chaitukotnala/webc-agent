@@ -1,5 +1,9 @@
 # Task tracker
 
+## M3 local integration completion — 2026-10-26
+
+Current HEAD observed on continuation: `6918515` (created outside this run; preserved). The implementation is developer-verified; independent QA remains next. [Report and owner-run instructions](../M3_LOCAL_INTEGRATION_FIX.md). Historical baseline/status descriptions below are retained for context.
+
 ## M3 master review — 2026-10-25
 
 This current checkpoint qualifies the historical completion claims below. Actual HEAD is `28b3c42`; B3/H029 are committed. M3-02A/03A are uncommitted and independent acceptance remains deferred. See [consolidated review](../M3_ASTRA_MASTER_REVIEW.md).
@@ -7,7 +11,7 @@ This current checkpoint qualifies the historical completion claims below. Actual
 | ID | Status | Evidence / next acceptance |
 | --- | --- | --- |
 | M3-MASTER-REVIEW | DONE | Source review complete; fresh focused generation/Studio suites 11/11, boundaries/typecheck/diff checks PASS. Additional isolated probes reproduce G1–G4; S1–S5 and H031 conditions documented. No application/migration changes or remote operations. |
-| M3-LOCAL-INTEGRATION-FIX | IN_PROGRESS | Owner-authorized implementation, 2026-10-25 at 28b3c42. Correct G1–G4/S1–S5 and compose existing B3 for an authenticated local synthetic journey. Preserve all owner/agent changes and accepted invariants; no live provider or H031-B work. Independent QA follows developer verification. |
+| M3-LOCAL-INTEGRATION-FIX | DONE | Developer verification completed 2026-10-26. G1–G4/S1–S5 corrected; existing B3 composed for authenticated local synthetic journey. Full check 214/214, focused 16/16, real Worker/D1/R2 browser journey 9/9, intercepted browser suite 21/21, smoke and diff checks PASS. No live provider/H031-B work or new migration. See M3_LOCAL_INTEGRATION_FIX.md; independent QA remains required. |
 | M3-02A-03A-INDEPENDENT-QA | NOT_STARTED | Owner deferred independent QA; focused tests in this review do not constitute full acceptance. Verify corrected integration, migration 0015 preservation, revocation races and browser-to-Worker behavior. |
 | H031-CONDITIONS | BLOCKED | Reviewer recommends APPROVE WITH SPECIFIC CONDITIONS C1–C8; owner acceptance still required before H031-B. Preserve consent expiry, correct state/routing/schema assumptions, select trusted runtime validation, bound capability access. No new R3 architecture document. |
 
@@ -299,3 +303,11 @@ Historical DONE media rows describe local foundations, not durable/publishing ac
 | --- | --- | --- | --- |
 | H028-B3-DEV | Official Instagram Photo Publishing Adapter, Durable Dispatch and Recovery | DONE | Completed by Antigravity taking over from Astra's interruption. Full check 183/183 pass. Focused suite `tests/photo-dispatcher.test.ts` 18/18 pass. UI 19/19 pass. Synthetic smoke pass. Staging prepare pass. Migration 0014 preserves historical tables 0001–0013. Report: `docs/H028_B3_IMPLEMENTATION.md`. |
 | H029-QA | Independent security, regression, and failure recovery review for H028-B3 | DONE | Completed by Independent QA Reviewer. 198/198 full test pass, 33/33 focused pass (18 B3 + 15 review tests), 19/19 UI pass, synthetic smoke pass, staging dry-run pass. 15 adversarial scenarios verified. Migration 0014 preserves historical tables 0001–0013. Recommendation: GO for local acceptance. Report: `docs/H029_INDEPENDENT_QA_REPORT.md`. |
+## H031-B — owner-authorized implementation (2026-10-26)
+
+| ID | Status | Scope / acceptance |
+| --- | --- | --- |
+| H031-B | BLOCKED | Capability foundation implemented and verified under owner-authorized C1–C8; trusted JPEG dependency and independent acceptance remain outstanding. Explicit fallback denies real delivery regardless of flags. Report: H031_B_IMPLEMENTATION_REPORT.md. No live/remote/Git actions. |
+| H031-B-CAPABILITY | DONE | Local developer evidence: final check 236/236 (22 H031, 33 B3), UI 21/21, integrated Studio 9/9 via IPv6 loopback copy preserving owner demo, smoke/staging dry-run/diff PASS. Additive 0016 preserves historical tables/ciphertext and foreign keys. Does not mean independent or trusted-media acceptance. |
+| H031-B-TRUSTED-JPEG | BLOCKED | No vetted Worker decoder/color pipeline installed. Select/pin/license-review and prove real JPEG entropy/profile/sRGB handling, canonical bytes and total CPU/memory bounds. Keep null verifier and publishEligible:false until accepted. Owner attachment explicitly permits this fail-closed dependency outcome. |
+| H031-B-INDEPENDENT-QA | NOT_STARTED | Review signed/persisted bindings, scoped owner delegation, final authorization fences, expiry/cancellation/uncertainty, quota races, response-loss policy, GET/HEAD, defaults, migration preservation and platform URL logging. Independent acceptance required before external activation. |

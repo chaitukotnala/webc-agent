@@ -14,7 +14,8 @@ const config = JSON.parse(await readFile(configPath, 'utf8'));
 const publicVars = new Set(['APP_ENV', 'APP_ORIGIN', 'CLERK_AUDIENCE', 'CLERK_ISSUER',
   'STAGING_ALLOWED_USER_IDS', 'INSTAGRAM_OAUTH_ENABLED', 'INSTAGRAM_CALLBACKS_ENABLED',
   'INSTAGRAM_CALLBACK_ID_MODE', 'INSTAGRAM_REDIRECT_URI', 'INSTAGRAM_CREDENTIAL_KEY_ID', 'INSTAGRAM_APP_ID',
-  'MEDIA_STORAGE_MODE', 'MEDIA_UPLOADS_ENABLED']);
+  'MEDIA_STORAGE_MODE', 'MEDIA_UPLOADS_ENABLED', 'INSTAGRAM_MEDIA_EGRESS_ENABLED', 'INSTAGRAM_PUBLISHING_ENABLED',
+  'MEDIA_EGRESS_TTL_SECONDS', 'MEDIA_EGRESS_ACTIVE_KID']);
 assert.ok(Object.keys(config.vars ?? {}).every(name => publicVars.has(name)),
   'Only the documented public staging variables are permitted; use the approved secret store for secrets');
 assert.equal(config.name, 'webc-agent-staging');
@@ -27,6 +28,12 @@ assert.equal(config.d1_databases.length, 1);
 assert.equal(config.d1_databases[0].database_name, 'webc-agent-staging');
 assert.equal(config.vars.INSTAGRAM_OAUTH_ENABLED, 'false', 'Build with OAuth disabled; activation is a separate approval');
 assert.equal(config.vars.INSTAGRAM_CALLBACKS_ENABLED, 'false');
+assert.notEqual(config.vars.INSTAGRAM_MEDIA_EGRESS_ENABLED, 'true', 'Media delivery requires separate review and activation');
+assert.notEqual(config.vars.INSTAGRAM_PUBLISHING_ENABLED, 'true', 'Real publishing remains unavailable');
+if (config.vars.MEDIA_EGRESS_TTL_SECONDS !== undefined) {
+  assert.match(config.vars.MEDIA_EGRESS_TTL_SECONDS, /^\d{3,4}$/);
+  assert.ok(Number(config.vars.MEDIA_EGRESS_TTL_SECONDS) >= 300 && Number(config.vars.MEDIA_EGRESS_TTL_SECONDS) <= 3600);
+}
 assert.equal(config.vars.INSTAGRAM_CALLBACK_ID_MODE, 'observe');
 assert.notEqual(config.vars.MEDIA_UPLOADS_ENABLED, 'true', 'Build with durable uploads disabled; activation requires separate approval');
 if (config.vars.MEDIA_STORAGE_MODE !== undefined)

@@ -5,12 +5,15 @@ import { authenticate, HttpError, type Identity } from '@aiwebc/identity';
 import type { D1Database } from '@cloudflare/workers-types';
 import { handleApiRequest } from './api.ts';
 import {localStudioEnabled,localStudioSetup,type LocalStudioEnv} from './local-studio.ts';
+import {isMediaDeliveryPath,mediaDeliveryError} from './media-delivery.ts';
+import {loadMediaDelivery,type MediaDeliveryEnv} from './media-delivery-config.ts';
+import {trustedJpegVerifier,type TrustedJpegVerifier} from './trusted-media.ts';
 import { loadInstagramSetup, loadInstagramProviderSetup, type InstagramEnv } from './instagram-config.ts';
 import { handleInstagramCallbackRedirect, handleInstagramProviderRequest, isInstagramProviderPath } from './instagram-routes.ts';
 import { createAuthenticatedHandler, createHandler } from './server.ts';
 import { stagingConfig, authorizeStaging, stagingHeaders, checkStagingIngress, type StagingEnv } from './staging.ts';
 
-export interface Env extends InstagramEnv, StagingEnv, MediaEnv, LocalStudioEnv {
+export interface Env extends InstagramEnv, StagingEnv, MediaEnv, LocalStudioEnv, MediaDeliveryEnv {
   APP_ENV?: string;
   ALLOW_TEST_IDENTITY?: string;
   CLERK_JWT_KEY?: string;
@@ -102,8 +105,14 @@ function createSafeRequest(request: Request, body: Uint8Array, isBinary = false)
   return new Request(request.url, init);
 }
 
-async function handleRequest(request: Request, env: Env): Promise<Response> {
+async function handleRequest(request: Request, env: Env, verifier:TrustedJpegVerifier|null): Promise<Response> {
     const url = new URL(request.url);
+    // Narrow capability ingress precedes Clerk, OAuth setup and SPA fallback. Configuration validates
+    // the exact origin independently; no authentication failure can redirect a bearer capability URL.
+    if(isMediaDeliveryPath(url.pathname)) {
+      const delivery=await loadMediaDelivery(env,url,verifier);
+      return delivery?delivery.fetch(request):mediaDeliveryError(request,503);
+    }
     const staging = stagingConfig(env);
     const testIdentityEnabled = isTestIdentityEnabled(env, url);
     const synthetic=localStudioEnabled(env,url);
@@ -220,14 +229,17 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
     }
 }
 
-export default {
+/** Dependency selection is build-time server composition, never request-controlled. */
+export function createWorker(verifier:TrustedJpegVerifier|null=trustedJpegVerifier) { return {
   async fetch(request: Request, env: Env): Promise<Response> {
     try {
-      const response = await handleRequest(request, env);
+      const response = await handleRequest(request, env, verifier);
       return env.APP_ENV === 'staging' ? stagingHeaders(response, env) : response;
     } catch {
       const response = json({ error: 'Request unavailable' }, 503);
       return env.APP_ENV === 'staging' ? stagingHeaders(response, env) : response;
     }
   }
-};
+}; }
+
+export default createWorker();

@@ -2,6 +2,7 @@ import type {D1Database} from '@cloudflare/workers-types';
 import {HttpError,type Identity} from '@aiwebc/identity';
 import {Store,PhotoPublishingStore,photoDigest} from '@aiwebc/data';
 import type {PhotoProvider,PhotoOutcome} from '@aiwebc/integrations';
+import type {MediaDeliveryService} from './media-delivery.ts';
 
 type State='claimed'|'creating'|'processing'|'publishing'|'published'|'failed'|'blocked'|'canceled'|'create_unknown'|'publish_unknown'|'published_reference_pending';
 interface Execution {state:State;lease_token:string|null;lease_until:number|null;next_at:number;reads:number;container_id:string|null;media_id:string|null;cancel_requested:number;reason:string}
@@ -31,9 +32,11 @@ export interface PhotoDispatchEvent {
 export class MockPhotoDispatcher {
   private readonly db:D1Database;private readonly identity:Identity;private readonly photo:PhotoPublishingStore;
   private readonly provider:PhotoProvider;private readonly now:()=>number;
-  constructor(input:{mode:'mock';db:D1Database;identity:Identity;photo:PhotoPublishingStore;provider:PhotoProvider;now?:()=>number}) {
+  private readonly mediaDelivery:MediaDeliveryService|undefined;
+  constructor(input:{mode:'mock';db:D1Database;identity:Identity;photo:PhotoPublishingStore;provider:PhotoProvider;now?:()=>number;mediaDelivery?:MediaDeliveryService}) {
     if(input.mode!=='mock'||input.provider.mode!=='mock')throw new Error('Live publishing disabled');
     this.db=input.db;this.identity=input.identity;this.photo=input.photo;this.provider=input.provider;this.now=input.now??Date.now;
+    this.mediaDelivery=input.mediaDelivery;
   }
   private sql(q:string,a:unknown[]=[]) {return this.db.prepare(q).bind(...a);}
   private gate() {return `EXISTS(SELECT 1 FROM organization_memberships m JOIN users u ON u.id=m.user_id JOIN organizations o ON o.id=m.organization_id
@@ -134,7 +137,15 @@ export class MockPhotoDispatcher {
       try{proof=await this.photo.dispatchProof(org,id);}catch{await this.finish(org,id,lease,'blocked','authorization_or_media');return this.status(org,id);}
     }
     if(op==='create') {
-      const r=await this.call(org,id,lease,proof,op,()=>this.provider.createPhoto(proof.context,{caption:proof.manifest.caption,imageUrl:'https://media.invalid/photo/'+id}));
+      let imageUrl='https://media.invalid/photo/'+id;
+      if(this.mediaDelivery) {
+        try {imageUrl=await this.mediaDelivery.issue(this.identity,org,id,lease);}
+        catch {await this.finish(org,id,lease,'blocked','media_delivery_unavailable');return this.status(org,id);}
+        // Issuance may await storage/validation. Repeat the exact authorization proof before create intent.
+        try {proof=await this.photo.dispatchProof(org,id);}
+        catch {await this.finish(org,id,lease,'blocked','authorization_or_media');return this.status(org,id);}
+      }
+      const r=await this.call(org,id,lease,proof,op,()=>this.provider.createPhoto(proof.context,{caption:proof.manifest.caption,imageUrl}));
       if(r)await this.finish(org,id,lease,r.kind==='success'?'processing':r.kind==='unknown'?'create_unknown':'failed',r.kind==='success'?'container_created':r.kind==='unknown'?'create_unknown':r.reason,undefined,'recover','recovery',r.kind==='success'?{container:r.value.containerId,delay:60_000}:{});
     }else if(op==='publish') {
       if(!e.container_id)throw new Error('Container unavailable');

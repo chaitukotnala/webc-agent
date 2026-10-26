@@ -1,6 +1,8 @@
 # M3 local Studio integration fixes
 
-Checkpoint: M3-LOCAL-INTEGRATION-FIX. Date: 2026-10-25 (Asia/Calcutta). Developer: Codex. Baseline: `m3-ai-content-studio`, `28b3c42d7757a31c9ee6ea5cf5cb30deaf46f729`. Authority: owner's implementation attachment and M3 master review. This is developer verification, not independent QA.
+Checkpoint: M3-LOCAL-INTEGRATION-FIX. Implemented 2026-10-25; final handoff 2026-10-26 (Asia/Calcutta). Developer: Codex. Baseline: `m3-ai-content-studio`, `28b3c42d7757a31c9ee6ea5cf5cb30deaf46f729`. Authority: owner's implementation attachment and M3 master review. This is developer verification, not independent QA.
+
+On continuation, actual HEAD was `6918515ffe1e6c2414a1e1672789917513fcb000` (`feat: M3 AI drafting and local mock publishing integration`). That commit was created outside this run and is preserved. Before these final documentation updates, only the owner's `.gitignore` and untracked `.vscode/settings.json` remained dirty. No commit or push was executed by this developer.
 
 ## Changes and resolution matrix
 
@@ -71,20 +73,22 @@ This uses the same Studio and built Worker, real signed JWT validation, actual l
 
 ## Verification
 
-Final results are recorded here after completion. Logs are under ignored `work/m3-local-integration/`.
+Completed results follow. Logs for the repository check, browser suite and smoke are under ignored `work/m3-local-integration/`; focused/integrated results were returned directly by the executed commands in this conversation.
 
 - Focused generation/Studio/fix regressions: **16/16 PASS**, zero failures/skips. Command: `node --experimental-strip-types --test tests/local-integration-fixes.test.ts tests/content-generation.test.ts tests/studio-publishing-workflow.test.ts`.
 - Integrated real local Studio: **9/9 PASS**, including authenticated UI/draft/media flow, response-loss recovery, one mock publish, durable history/restart, stale approval, tenant/role revocation, safe versus uncertain cancellation, zero provider network and zero browser exceptions.
 - Standard browser regression: **21/21 PASS**. This separate suite uses synthetic intercepted API fixtures and is not substituted for the integrated test.
 - Typecheck: PASS after correcting the submission union annotation.
-- Full repository check, smoke and final whitespace result: pending completion at initial report creation.
+- `npm run check`: **PASS — 214/214 tests**, zero failures/skips; boundary checks, TypeScript, Worker dry-run and Vite build all completed. Test duration 193.15s. Verified from the completed `check.log` after the execution session expired during the pause; no unfinished run is counted as a pass.
+- `node scripts/smoke-synthetic.mjs`: **PASS**, modern and legacy local Worker discovery, tenant filtering and preview, ephemeral credentials/database only.
+- `git diff --check`: **PASS** at final handoff. No additional staging dry-run was required by this corrective task; no deployment occurred.
 
 Development-only failures corrected before acceptance: Windows absolute module import in the Miniflare shim; reusing a poisoned D1 stub after setOptions; synthetic HTTP origin incorrectly passed as an additional HTTPS authorized party; synthetic service redirect validation; React StrictMode mounted-flag reset; TypeScript submission union inference. None required weakening production authorization, changing prior security tests or enabling real OAuth.
 
 ## Remaining limits and independent QA targets
 
-This is developer verification only. Independent QA must review the entire dirty M3-02A/03A plus correction diff, preserving existing owner changes. Review atomic generation predicates and audit coupling, session-storage recovery across response loss/expiry/tab contexts, explicit consent for a distinct repeat publication, authenticated blob lifecycle, capability labeling, DST folds/gaps, synthetic gates and negative network assertions. Re-run integrated Worker/browser tests, mutation/revocation/restart suites and required repository checks. Confirm all historical migrations and ciphertext remain unchanged.
+This is developer verification only. Independent QA must review M3-02A/03A and the corrections in `28b3c42..6918515`, plus the final handoff changes, preserving owner files. Review atomic generation predicates and audit coupling, session-storage recovery across response loss/expiry/tab contexts, explicit consent for a distinct repeat publication, authenticated blob lifecycle, capability labeling, DST folds/gaps, synthetic gates and negative network assertions. Re-run integrated Worker/browser tests, mutation/revocation/restart suites and required repository checks. Confirm all historical migrations and ciphertext remain unchanged.
 
 Session recovery is browser-session scoped. If the browser's storage is cleared, the tenant job history remains authoritative; do not infer that an uncertain submission never happened. Stale/expired pending approvals can fail recovery safely and require investigation/owner maintenance; the UI does not silently extend consent. Existing B3 operator reconciliation for unknown publication references, unattended scheduling, 15-minute effect authorization, trusted JPEG/sRGB eligibility and H031 capability delivery remain unchanged limitations. General paid generation, live OAuth upgrade UI, carousels/Reels and live publishing are not implemented by this task.
 
-No commit/push, cloud deployment, remote migration, real Meta operation, paid activation or owner credential change occurred. Stop after developer verification; next is independent QA, not H031-B or another milestone.
+This developer performed no commit/push, cloud deployment, remote migration, real Meta operation, paid activation or owner credential change. The externally created commit observed on continuation is recorded above. Developer implementation is complete; recommendation: **GO to independent QA only**. Stop here; H031-B and live activation remain outside this checkpoint.
