@@ -99,6 +99,20 @@ export class MediaDeliveryService {
       row.connection_generation===p.generation&&row.kid===p.kid&&row.issued_at===p.issued*1000&&row.expires_at===p.expires*1000&&
       row.validator===this.options.verifier?.id&&row.assurance===this.options.verifier?.assurance;
   }
+  /** Internal provider boundary. Does not mint, expose or consume a capability retrieval budget. */
+  async authorizesPhotoUrl(identity:Identity,org:string,job:string,value:string,digest:string):Promise<boolean> {
+    try {
+      await this.ready();
+      const url=new URL(value);
+      if(url.origin!==this.options.origin||url.username||url.password||url.search||url.hash||
+        !url.pathname.startsWith(MEDIA_EGRESS_PREFIX)||url.href!==value)return false;
+      const token=url.pathname.slice(MEDIA_EGRESS_PREFIX.length),p=await this.options.signer.verify(token,Math.floor(this.now()/1000));
+      if(!p||p.org!==org||p.job!==job)return false;
+      const row=await this.sql('SELECT * FROM media_delivery_capabilities WHERE token_hash=?',[await tokenHash(token)]).first<Issuance>();
+      return !!row&&this.matches(row,p)&&row.actor_id===identity.subject&&row.manifest_digest===digest&&
+        (!this.options.allowedActors||this.options.allowedActors.has(identity.subject))&&this.options.enabled();
+    }catch{return false;}
+  }
   async fetch(request:Request):Promise<Response> {
     try {
       const url=new URL(request.url);

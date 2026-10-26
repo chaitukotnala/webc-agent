@@ -1,9 +1,9 @@
 /** H028-B3 protocol boundary. No default/global fetch and no live application wiring. */
 export type PhotoOutcome<T> = {kind:'success';value:T}|{kind:'rejected';reason:'permission'|'rate_limit'|'invalid_request';retryAfter:number}|{kind:'unknown';reason:'transport'|'response'};
-export interface PhotoContext {accountId:string;accessToken:string}
+export interface PhotoContext {accountId:string;accessToken:string;dispatchLease?:string}
 export type ContainerState='IN_PROGRESS'|'FINISHED'|'ERROR'|'EXPIRED'|'PUBLISHED';
 export interface PhotoProvider {
-  readonly mode:'mock';
+  readonly mode:'mock'|'meta';
   quota(c:PhotoContext):Promise<PhotoOutcome<{usage:number;total:number;duration:number}>>;
   createPhoto(c:PhotoContext,input:{imageUrl:string;caption:string}):Promise<PhotoOutcome<{containerId:string}>>;
   container(c:PhotoContext,id:string):Promise<PhotoOutcome<{status:ContainerState}>>;
@@ -15,11 +15,16 @@ const identifier=(x:unknown):x is string=>typeof x==='string'&&/^[1-9][0-9]{0,31
 const integer=(x:unknown):x is number=>Number.isSafeInteger(x)&&Number(x)>=0;
 const unknown=():PhotoOutcome<never>=>({kind:'unknown',reason:'response'});
 export class MetaInstagramPhotoAdapter implements PhotoProvider {
-  readonly mode='mock' as const;
+  readonly mode:'mock'|'meta';
   readonly #transport:typeof fetch;
-  constructor(transport:{kind:'mock';fetch:typeof fetch}) {
-    if(transport.kind!=='mock'||typeof transport.fetch!=='function') throw new Error('Mock photo transport required');
+  readonly #authorize:((c:PhotoContext,path:string,params:Readonly<Record<string,string>>)=>Promise<boolean>)|undefined;
+  constructor(transport:{kind:'mock';fetch:typeof fetch}|{kind:'meta';fetch:typeof fetch;
+    authorize:(c:PhotoContext,path:string,params:Readonly<Record<string,string>>)=>Promise<boolean>}) {
+    if(!['mock','meta'].includes(transport.kind)||typeof transport.fetch!=='function')throw new Error('Mock photo transport required');
+    if(transport.kind==='meta'&&typeof transport.authorize!=='function')throw new Error('Photo transport unavailable');
+    this.mode=transport.kind;
     this.#transport=transport.fetch;
+    this.#authorize=transport.kind==='meta'?transport.authorize:undefined;
   }
   private async request(c:PhotoContext,path:string,params:Record<string,string>,mutation=false):Promise<PhotoOutcome<Record<string,unknown>>> {
     if(!identifier(c.accountId)||!c.accessToken||c.accessToken.length>8192||/[\r\n]/.test(c.accessToken)) return unknown();
@@ -28,6 +33,9 @@ export class MetaInstagramPhotoAdapter implements PhotoProvider {
     const bounded=new Promise<never>((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(new Error('timeout'));},10_000);});
     try {
       const work=async()=>{
+        // Internal job broker revalidates the exact request after intent persistence, immediately before egress.
+        if(this.#authorize&&!await this.#authorize(c,path,params))return {kind:'rejected' as const,reason:'permission' as const,retryAfter:60_000};
+        if(controller.signal.aborted)return unknown();
         const body=new URLSearchParams(params);
         if(!mutation) url.search=body.toString();
         const response=await this.#transport(url,{method:mutation?'POST':'GET',headers:{Authorization:'Bearer '+c.accessToken,
@@ -48,11 +56,12 @@ export class MetaInstagramPhotoAdapter implements PhotoProvider {
         if(!response.ok) {
           // A structured 4xx rejection is definitive. 5xx, malformed errors and transport loss are uncertain.
           if(response.status===429||(response.status>=400&&response.status<500&&record(raw.error)&&integer(raw.error.code))) {
-            const seconds=Number(response.headers.get('retry-after'));
+            const retry=response.headers.get('retry-after')??'';
+            const delay=/^\d+$/.test(retry)?Number(retry)*1000:Date.parse(retry)-Date.now();
             const code=record(raw.error)&&integer(raw.error.code)?raw.error.code:0;
             return {kind:'rejected' as const,reason:response.status===429||[4,9,17,32,613].includes(code)?'rate_limit' as const:
               [10,190,200].includes(code)?'permission' as const:'invalid_request' as const,
-              retryAfter:Number.isFinite(seconds)&&seconds>0?Math.min(seconds*1000,86_400_000):60_000};
+              retryAfter:Number.isFinite(delay)&&delay>=0?Math.max(1000,Math.min(delay,86_400_000)):60_000};
           }return unknown();
         }
         if(raw.error!==undefined)return unknown();return {kind:'success' as const,value:raw};
@@ -69,8 +78,9 @@ export class MetaInstagramPhotoAdapter implements PhotoProvider {
     return {kind:'success',value:{usage:q.quota_usage,total:config.quota_total,duration:86400}};
   }
   async createPhoto(c:PhotoContext,input:{imageUrl:string;caption:string}):Promise<PhotoOutcome<{containerId:string}>> {
-    // Synthetic capabilities cannot resolve on the public internet. Live delivery is a separate release gate.
-    if(!/^https:\/\/media\.invalid\/photo\/[a-f0-9-]+$/.test(input.imageUrl)||[...input.caption].length>2200||(input.caption.match(/#[\p{L}\p{N}_]+/gu)?.length??0)>30)return unknown();
+    // Meta mode accepts only the broker's persisted capability (checked by #authorize), never a client URL.
+    if((this.mode==='mock'&&!/^https:\/\/media\.invalid\/photo\/[a-f0-9-]+$/.test(input.imageUrl))||
+      input.imageUrl.length>2048||[...input.caption].length>2200||(input.caption.match(/#[\p{L}\p{N}_]+/gu)?.length??0)>30)return unknown();
     const r=await this.request(c,c.accountId+'/media',{image_url:input.imageUrl,caption:input.caption},true);
     return r.kind!=='success'?r:identifier(r.value.id)?{kind:'success',value:{containerId:r.value.id}}:unknown();
   }

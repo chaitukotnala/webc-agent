@@ -317,3 +317,11 @@ Historical DONE media rows describe local foundations, not durable/publishing ac
 | --- | --- | --- |
 | D2-PUBLISHING-OAUTH-UI | DONE | Developer completion on b2f22a9: explicit basic/publishing consent, owner upgrade, purpose/actor/workspace return context, shared positive capability display, status/revocation and accurate disconnect UI. Full check 239/239, browser 26/26, standard integrated Studio 9/9, focused 3/3, smoke PASS. See M3_PUBLISHING_OAUTH_UI_REPORT.md. B1/H031/backend/migrations/owner changes preserved; no live or Git actions. |
 | D2-INDEPENDENT-QA | NOT_STARTED | Review D2 UI against existing B1 state/purpose/browser-cookie/owner/grant invariants; reproduce negative returns, role/tenant changes, expiry, failed upgrade, revocation and synthetic compatibility. Live HTTPS/Meta configuration acceptance remains separate. No publishing or H031 activation. |
+
+## D3 — Meta photo transport (2026-10-26)
+
+| ID | Status | Scope / acceptance |
+| --- | --- | --- |
+| D3-PHOTO-TRANSPORT | DONE | Local developer completion on c3449c8: explicit Meta mode, job-bound secure URL/request/lease fences, existing dispatcher recovery, copy-preserving 0017. Final check 259/259; focused D3 20/20; browser 26/26; standard integrated Studio 9/9; smoke, staging dry-run, browser-target bundle and diff PASS. Report: M3_D3_REAL_PHOTO_ADAPTER_REPORT.md. No real network composition, activation, cloud or Git actions. |
+| D3-INDEPENDENT-QA | NOT_STARTED | Review new broker, exact immutable request/lease fences, mode/schema isolation, migration preservation, fault recovery, H031 integration and disabled runtime. Confirm official response variants and identity namespace; developer mocks are not live acceptance. |
+| D3-LIVE-ACTIVATION | BLOCKED | Trusted JPEG/sRGB, independent H031/D3 security review, live OAuth acceptance and separately approved staging canary are outstanding. realPhotoReadiness always returns disabled; no environment string or synthetic fixture grants acceptance. D4 scheduling/real runtime composition is separate future work. |

@@ -5,12 +5,12 @@ import type {PhotoProvider,PhotoOutcome} from '@aiwebc/integrations';
 import type {MediaDeliveryService} from './media-delivery.ts';
 
 type State='claimed'|'creating'|'processing'|'publishing'|'published'|'failed'|'blocked'|'canceled'|'create_unknown'|'publish_unknown'|'published_reference_pending';
-interface Execution {state:State;lease_token:string|null;lease_until:number|null;next_at:number;reads:number;container_id:string|null;media_id:string|null;cancel_requested:number;reason:string}
+interface Execution {mode:'mock'|'meta';state:State;lease_token:string|null;lease_until:number|null;next_at:number;reads:number;container_id:string|null;media_id:string|null;cancel_requested:number;reason:string}
 const terminal=(s:State)=>['published','failed','blocked','canceled'].includes(s);
 const uncertain=(s:State)=>['creating','publishing','create_unknown','publish_unknown','published_reference_pending'].includes(s);
 
 export interface PhotoDispatchStatus {
-  mode: 'mock';
+  mode: 'mock'|'meta';
   dispatchEnabled: false;
   publishEligible: false;
   state: State | 'not_started';
@@ -28,13 +28,13 @@ export interface PhotoDispatchEvent {
   created_at: number;
 }
 
-/** Manual, authenticated mock harness only. Deliberately absent from Worker routes, cron and MCP. */
-export class MockPhotoDispatcher {
+/** Shared durable state machine. Meta transport has no live route, cron or MCP activation in D3. */
+export class PhotoDispatcher {
   private readonly db:D1Database;private readonly identity:Identity;private readonly photo:PhotoPublishingStore;
   private readonly provider:PhotoProvider;private readonly now:()=>number;
   private readonly mediaDelivery:MediaDeliveryService|undefined;
-  constructor(input:{mode:'mock';db:D1Database;identity:Identity;photo:PhotoPublishingStore;provider:PhotoProvider;now?:()=>number;mediaDelivery?:MediaDeliveryService}) {
-    if(input.mode!=='mock'||input.provider.mode!=='mock')throw new Error('Live publishing disabled');
+  constructor(input:{mode:'mock'|'meta';db:D1Database;identity:Identity;photo:PhotoPublishingStore;provider:PhotoProvider;now?:()=>number;mediaDelivery?:MediaDeliveryService}) {
+    if(input.mode!==input.provider.mode||input.mode==='meta'&&!input.mediaDelivery)throw new Error('Photo dispatch unavailable');
     this.db=input.db;this.identity=input.identity;this.photo=input.photo;this.provider=input.provider;this.now=input.now??Date.now;
     this.mediaDelivery=input.mediaDelivery;
   }
@@ -44,12 +44,14 @@ export class MockPhotoDispatcher {
   private async owner(org:string) {await new Store(this.db,this.identity).principal(org,'manage');}
   private async checkSchema() {
     const hasSchema=await this.sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='photo_dispatch_schema'").first();
+    if(this.provider.mode==='meta'&&(!await this.sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='photo_meta_dispatch_schema'").first()||
+      !await this.sql('SELECT version FROM photo_meta_dispatch_schema WHERE version=1').first()))throw new HttpError(503,'Meta dispatch schema unavailable');
     if(!hasSchema || !await this.sql('SELECT version FROM photo_dispatch_schema WHERE version=1').first())throw new HttpError(503,'Dispatch schema unavailable');
   }
   private read(org:string,id:string) {return this.sql('SELECT * FROM photo_executions WHERE organization_id=? AND job_id=?',[org,id]).first<Execution>();}
   async status(org:string,id:string):Promise<PhotoDispatchStatus> {
     await this.owner(org);const job=await this.photo.job(org,id);await this.checkSchema();const r=await this.read(org,id);
-    return {mode:'mock' as const,dispatchEnabled:false,publishEligible:false,
+    return {mode:r?.mode??this.provider.mode,dispatchEnabled:false,publishEligible:false,
       state:r?.state??(job.state==='canceled'?'canceled':'not_started'),reason:r?.reason??'none',
       cancelRequested:!!r?.cancel_requested,mediaId:r?.state==='published'?r.media_id:null};
   }
@@ -92,13 +94,14 @@ export class MockPhotoDispatcher {
   }
   async step(org:string,id:string):Promise<PhotoDispatchStatus> {
     await this.owner(org);await this.photo.job(org,id);await this.checkSchema();
-    let e=await this.read(org,id);if(e&&(terminal(e.state)||e.next_at>this.now()||(e.lease_until??0)>this.now()))return this.status(org,id);
+    let e=await this.read(org,id);if(e&&e.mode!==this.provider.mode)throw new HttpError(409,'Dispatch mode mismatch');
+    if(e&&(terminal(e.state)||e.next_at>this.now()||(e.lease_until??0)>this.now()))return this.status(org,id);
     const lease=crypto.randomUUID();
     if(!e) {
       const p=await this.photo.dispatchProof(org,id),f=this.eligible(org,id,p);
-      await this.db.batch([this.sql(`INSERT INTO photo_executions(organization_id,job_id,state,lease_token,lease_until,next_at,updated_at)
-        SELECT ?,?,'claimed',?,?,?,? WHERE ${f.q} AND EXISTS(SELECT 1 FROM photo_jobs WHERE organization_id=? AND id=? AND attempts=0 AND lease_token IS NULL)
-        ON CONFLICT DO NOTHING`,[org,id,lease,this.now()+30_000,this.now(),this.now(),...f.a,org,id]),
+      await this.db.batch([this.sql(`INSERT INTO photo_executions(organization_id,job_id,mode,state,lease_token,lease_until,next_at,updated_at)
+        SELECT ?,?,?,'claimed',?,?,?,? WHERE ${f.q} AND EXISTS(SELECT 1 FROM photo_jobs WHERE organization_id=? AND id=? AND attempts=0 AND lease_token IS NULL)
+        ON CONFLICT DO NOTHING`,[org,id,this.provider.mode,lease,this.now()+30_000,this.now(),this.now(),...f.a,org,id]),
         this.event(org,id,lease,'claim','claim',p.digest,'claimed'),
         this.sql(`UPDATE photo_jobs SET lease_token=?,lease_until=?,attempts=attempts+1 WHERE organization_id=? AND id=?
           AND EXISTS(SELECT 1 FROM photo_executions WHERE organization_id=? AND job_id=? AND lease_token=?)`,[lease,this.now()+30_000,org,id,org,id,lease])]);
@@ -128,7 +131,7 @@ export class MockPhotoDispatcher {
     else return this.status(org,id);
     // Quota is read immediately before each mutation, never treated as a provider reservation.
     if(op==='quota'||op==='container'&&e.reason==='ready_to_publish') {
-      const q=await this.call(org,id,lease,proof,'quota',()=>this.provider.quota(proof.context));
+      const q=await this.call(org,id,lease,proof,'quota',()=>this.provider.quota({...proof.context,dispatchLease:lease}));
       if(!q)return this.status(org,id);
       if(q.kind!=='success'||q.value.usage>=q.value.total) {
         await this.finish(org,id,lease,e.state,q.kind==='success'?'provider_quota':q.kind==='rejected'?q.reason:'quota_unknown',undefined,'recover','recovery',{delay:q.kind==='rejected'?q.retryAfter:60_000});return this.status(org,id);
@@ -145,23 +148,23 @@ export class MockPhotoDispatcher {
         try {proof=await this.photo.dispatchProof(org,id);}
         catch {await this.finish(org,id,lease,'blocked','authorization_or_media');return this.status(org,id);}
       }
-      const r=await this.call(org,id,lease,proof,op,()=>this.provider.createPhoto(proof.context,{caption:proof.manifest.caption,imageUrl}));
+      const r=await this.call(org,id,lease,proof,op,()=>this.provider.createPhoto({...proof.context,dispatchLease:lease},{caption:proof.manifest.caption,imageUrl}));
       if(r)await this.finish(org,id,lease,r.kind==='success'?'processing':r.kind==='unknown'?'create_unknown':'failed',r.kind==='success'?'container_created':r.kind==='unknown'?'create_unknown':r.reason,undefined,'recover','recovery',r.kind==='success'?{container:r.value.containerId,delay:60_000}:{});
     }else if(op==='publish') {
       if(!e.container_id)throw new Error('Container unavailable');
-      const r=await this.call(org,id,lease,proof,op,()=>this.provider.publish(proof.context,e.container_id!));
+      const r=await this.call(org,id,lease,proof,op,()=>this.provider.publish({...proof.context,dispatchLease:lease},e.container_id!));
       if(r)await this.finish(org,id,lease,r.kind==='success'?'published_reference_pending':r.kind==='unknown'?'publish_unknown':'failed',r.kind==='success'?'verify_pending':r.kind==='unknown'?'publish_unknown':r.reason,undefined,'recover','recovery',r.kind==='success'?{media:r.value.mediaId}:{});
     }else if(op==='container') {
       if(!e.container_id)throw new Error('Container unavailable');
-      const r=await this.call(org,id,lease,proof,op,()=>this.provider.container(proof.context,e.container_id!));
+      const r=await this.call(org,id,lease,proof,op,()=>this.provider.container({...proof.context,dispatchLease:lease},e.container_id!));
       if(r) {
         const status=r.kind==='success'?r.value.status:null;
         const state:State=status==='PUBLISHED'?'published_reference_pending':uncertain(e.state)?e.state:status==='ERROR'||status==='EXPIRED'?'failed':'processing';
-        await this.finish(org,id,lease,state,status==='FINISHED'&&!uncertain(e.state)?'ready_to_publish':status??(r.kind==='rejected'?r.reason:'read_unknown'),undefined,'recover','recovery',{delay:status==='FINISHED'?0:60_000});
+        await this.finish(org,id,lease,state,status==='FINISHED'&&!uncertain(e.state)?'ready_to_publish':status??(r.kind==='rejected'?r.reason:'read_unknown'),undefined,'recover','recovery',{delay:status==='FINISHED'?0:r.kind==='rejected'?r.retryAfter:60_000});
       }
     }else if(op==='verify') {
-      const r=await this.call(org,id,lease,proof,op,()=>this.provider.verifyMedia(proof.context,e.media_id!));
-      if(r)await this.finish(org,id,lease,r.kind==='success'&&r.value.mediaId===e.media_id&&r.value.accountId===proof.context.accountId?'published':'published_reference_pending',r.kind==='success'?'verified':'verification_pending',undefined,'recover','recovery',{delay:60_000});
+      const r=await this.call(org,id,lease,proof,op,()=>this.provider.verifyMedia({...proof.context,dispatchLease:lease},e.media_id!));
+      if(r)await this.finish(org,id,lease,r.kind==='success'&&r.value.mediaId===e.media_id&&r.value.accountId===proof.context.accountId?'published':'published_reference_pending',r.kind==='success'?'verified':'verification_pending',undefined,'recover','recovery',{delay:r.kind==='rejected'?r.retryAfter:60_000});
     }
     return this.status(org,id);
   }
@@ -178,5 +181,13 @@ export class MockPhotoDispatcher {
       WHERE organization_id=? AND job_id=? AND lease_token=?`,[typeof value.containerId==='string'?value.containerId:null,typeof value.mediaId==='string'?value.mediaId:null,this.now(),org,id,lease]),
       this.event(org,id,attempt,'result',op,fingerprint,outcome.kind)]);
     return outcome;
+  }
+}
+
+/** Existing synthetic Studio entry point cannot select the Meta transport. */
+export class MockPhotoDispatcher extends PhotoDispatcher {
+  constructor(input:ConstructorParameters<typeof PhotoDispatcher>[0]) {
+    if(input.mode!=='mock'||input.provider.mode!=='mock')throw new Error('Live publishing disabled');
+    super(input);
   }
 }

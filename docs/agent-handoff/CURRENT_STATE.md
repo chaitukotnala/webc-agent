@@ -1,3 +1,17 @@
+# Current state ? D3 Meta photo transport, developer verification complete
+
+Date: 2026-10-26 (Asia/Calcutta). Developer: Codex. Branch `m3-ai-content-studio`; HEAD `c3449c83e64bd5a1cb04bf695b67d846d02c54da`, unchanged. Owner .gitignore and .vscode/settings.json changes preserved. Owner's D3 attachment authorizes local implementation only.
+
+Report: [D3 transport](../M3_D3_REAL_PHOTO_ADAPTER_REPORT.md). Existing durable dispatcher now exercises Meta-mode protocol through job-bound simulated transport and H031 private-media capability verification. Forward migration 0017 extends execution mode with explicit copy preservation. No Worker route/scheduler selects real fetch; realPhotoReadiness always disables activation. Trusted JPEG/sRGB, H031 independent QA and live OAuth acceptance remain blockers. API v25.0 retained; current official indexed requirements verified, direct Meta pages rate-limited/inaccessible, response-variant/owner-namespace live acceptance remains explicit.
+
+Actual final verification: `npm run check` **259/259 PASS**, zero failed/skipped/canceled, 175.17s; boundaries, typecheck and both builds PASS. Focused D3 **20/20 PASS**; browser **26/26**, standard integrated Studio **9/9**, synthetic smoke, staging dry-run, standalone browser-target D3 bundle and diff check PASS. Local migration test preserves every historical table/row, ciphertext, execution/event and FK integrity. Test providers are injected local responses; real Meta network denied in the D3 test process. Logs: `work/d3/`. Initial focused owner-fixture failure and initial full 258/259 legacy error-message mismatch were corrected and are recorded in the report; existing regressions unchanged.
+
+Changed: integrations/instagram-photo.ts; mcp-server photo-dispatcher.ts and media-delivery.ts; new meta-photo-dispatch.ts; migration 0017_meta_photo_transport.sql; new D3 test and fixture; report and all three handoffs. No OAuth/frontend/dependency/cloud/credential changes. No commits, pushes, merges, remote migrations, real R2 operations, live Meta calls or deployment.
+
+Next: **D3-INDEPENDENT-QA** reviews the exact job/request/lease/capability fences, mode isolation, migration copy/constraints, unknown outcomes, recovery and configuration denial. **GO for independent local D3 review; NO-GO for real publishing/media delivery.** D4 service-principal scheduling and real runtime activation need their own authorization and acceptance prerequisites; no unrelated work begins. Historical checkpoints follow unchanged.
+
+---
+
 # Current state — D2: publishing OAuth UI developer verification complete
 
 Date: 2026-10-26 (Asia/Calcutta). Developer: Codex. Branch `m3-ai-content-studio`; HEAD `b2f22a9990ec6e8ce79e7fd9c2686859b52a6fce`, unchanged. H031-B is present in the owner's local Git checkpoint. Existing `.gitignore` and `.vscode/settings.json` changes preserved.
