@@ -17,7 +17,7 @@ const server = await createServer({
   configFile: false, root: resolve('apps/web'), envDir: resolve('work/ui-test/empty-env'),
   define: {
     'import.meta.env.VITE_CLERK_PUBLISHABLE_KEY': JSON.stringify('synthetic-ui-test'),
-    'import.meta.env.VITE_API_URL': JSON.stringify('http://127.0.0.1:8788')
+    'import.meta.env.VITE_API_URL': JSON.stringify('https://studio.example.invalid')
   },
   plugins: [{ name: 'synthetic-clerk-test-only', enforce: 'pre',
     resolveId(id) { if (id === '@clerk/react') return '\0synthetic-clerk'; },
@@ -45,10 +45,20 @@ try {
   let m3Jobs = [];
   let mediaAssets = [];
   let publishingJobs = [];
+  let publishingVerified=false;
+  let publishingRevoked=false;
+  let publishingCallbackFailure=false;
+  let oauthCompletions=0;
+  let oauthStarts=0;
+  let studioRole='owner';
 
   await page.route('**/*',async route => {
     const url = new URL(route.request().url());
-    if (!['127.0.0.1','localhost'].includes(url.hostname)) { await route.abort(); return; }
+    // Intercept official authorization navigation; never contact Meta. Backend cookie checks have separate suites.
+    if(url.origin==='https://www.instagram.com'&&url.pathname==='/oauth/authorize') {
+      await route.fulfill({status:302,headers:{location:'http://127.0.0.1:5174/?instagram=return'}});return;
+    }
+    if (!['127.0.0.1','localhost','studio.example.invalid'].includes(url.hostname)) { await route.abort(); return; }
     if (!url.pathname.startsWith('/api/')) { await route.continue(); return; }
     const path = url.pathname;
     const method = route.request().method();
@@ -78,7 +88,7 @@ try {
     let result = {};
     let status = 200;
     if (path === '/api/organizations') result = { organizations: [
-      {id:'org-studio',name:'The Creative Studio',role:'owner'}, {id:'org-other',name:'Second workspace',role:'member'}
+      {id:'org-studio',name:'The Creative Studio',role:studioRole}, {id:'org-other',name:'Second workspace',role:'member'}
     ] };
     else if (path.includes('/media')) {
       if (path.endsWith('/intent') && method === 'POST') {
@@ -144,8 +154,18 @@ try {
     } else if (path.endsWith('/instagram/connections') && method === 'GET') {
       result = { connections: path.includes('org-studio') && instagramEnabled ? instagramConnections : [] };
     } else if (path.endsWith('/instagram/start') && method === 'POST') {
-      result = { authorizationUrl: 'http://127.0.0.1:5174/?instagram=return&state=synthetic-oauth-state-xyz' };
+      oauthStarts++;
+      result = { authorizationUrl: 'https://www.instagram.com/oauth/authorize?'+new URLSearchParams({state:'B'.repeat(43),response_type:'code',scope:'instagram_business_basic',redirect_uri:'https://studio.example.invalid/oauth/instagram/callback'}) };
+    } else if(path.endsWith('/instagram/connections/conn-1/upgrade')&&method==='POST') {
+      assert.equal(route.request().postDataJSON().consent,'publishing-v1');oauthStarts++;
+      result={authorizationUrl:'https://www.instagram.com/oauth/authorize?'+new URLSearchParams({state:'P'.repeat(43),response_type:'code',scope:'instagram_business_basic,instagram_business_content_publish',redirect_uri:'https://studio.example.invalid/oauth/instagram/callback'})};
+    } else if(path.endsWith('/instagram/publishing/callback')&&method==='POST') {
+      oauthCompletions++;
+      if(publishingCallbackFailure||route.request().postDataJSON().state!=='P'.repeat(43)){status=403;result={error:'Publishing authorization unavailable'};}
+      else {publishingVerified=true;result={grant:{state:'verified'}};}
     } else if (path.endsWith('/instagram/callback') && method === 'POST') {
+      oauthCompletions++;
+      assert.equal(route.request().postDataJSON().state,'B'.repeat(43));
       instagramConnections = [{ id: 'conn-1', kind: 'long', expiresAt: Date.now() + 5184000000, expired: false, refreshableAt: Date.now() + 86400000, refreshDue: true, refreshing: false }];
       result = { connection: { id: 'conn-1', status: 'connected' } };
     } else if (path.includes('/instagram/connections/conn-1/profile') && method === 'POST') {
@@ -158,7 +178,8 @@ try {
       result = { disconnected: true };
     } else if (path.includes('/instagram/publishing/')) {
       if (path.endsWith('/capability') && method === 'GET') {
-        result = {capability:{canPublish:true,publishingAccountId:'synth-pub-acc-1',reasons:[]}};
+        result = {capability:{connectionId:'conn-1',canPublish:publishingVerified,state:publishingRevoked?'revoked':publishingVerified?'verified':'unlinked',accountType:publishingVerified?'CREATOR':null,
+          publishingAccountId:publishingVerified?'2222':null,expiresAt:publishingVerified?Date.now()+3600000:null,expired:false,reasons:publishingVerified?[]:['Both publishing permissions must be verified.']}};
       } else if (path.endsWith('/previews') && method === 'POST') {
         const input = route.request().postDataJSON();
         const draft = drafts.find(d => d.id === input.draftId) || { id: input.draftId, version: 1, body: 'Synthetic caption' };
@@ -380,15 +401,70 @@ try {
   await page.getByRole('button',{name:'Connect Instagram',exact:true}).waitFor();
   check('Instagram button enabled when configured for owner');
   await page.getByRole('button',{name:'Connect Instagram',exact:true}).click();
+  assert.equal(await page.getByRole('button',{name:'Continue to Instagram',exact:true}).isDisabled(),true);
+  assert.equal(oauthStarts,0);
+  await page.getByRole('checkbox',{name:'I consent to connecting this account for basic profile access.'}).check();
+  await page.getByRole('button',{name:'Continue to Instagram',exact:true}).click();
   await page.getByRole('heading',{name:'Connected Instagram Account',exact:true}).waitFor();
   await page.getByText('@thecreative.studio', {exact:false}).waitFor();
   check('OAuth callback completion displays genuine connected Instagram profile');
+
+  const permission=page.getByRole('region',{name:'Instagram publishing permission'});
+  await permission.getByRole('status').filter({hasText:'Not verified'}).waitFor();
+  assert.equal(await permission.getByText('Real publishing and external media delivery remain disabled.',{exact:true}).count(),1);
+  await page.getByRole('button',{name:'Upgrade to publishing',exact:true}).click();
+  assert.equal(await page.getByRole('button',{name:'Continue to Instagram',exact:true}).isDisabled(),true);
+  await page.getByRole('checkbox',{name:'I authorize requesting publishing permissions for this account.'}).check();
+  await page.getByRole('button',{name:'Continue to Instagram',exact:true}).click();
+  await permission.getByRole('status').filter({hasText:/^Publishing permission: Verified$/}).waitFor();
+  assert.equal(oauthStarts,2);assert.equal(oauthCompletions,2);
+  assert.equal(new URL(page.url()).search,'');
+  assert.equal(await page.evaluate(()=>sessionStorage.getItem('webc_instagram_oauth_v1')),null);
+  check('D2 explicit publishing consent uses publishing callback and shows verified Creator permission separately from basic access');
+
+  const completedBefore=oauthCompletions;
+  for(const pending of [null,{version:1,purpose:'publishing',actor:'other',organization:'org-studio',connectionId:'conn-1',state:'P'.repeat(43),createdAt:Date.now()},
+    {version:1,purpose:'publishing',actor:'user_fixture',organization:'org-other',connectionId:'conn-1',state:'P'.repeat(43),createdAt:Date.now()},
+    {version:1,purpose:'publishing',actor:'user_fixture',organization:'org-studio',connectionId:'conn-1',state:'P'.repeat(43),createdAt:Date.now()-600001}]) {
+    await page.evaluate(value=>{if(value)sessionStorage.setItem('webc_instagram_oauth_v1',JSON.stringify(value));else sessionStorage.removeItem('webc_instagram_oauth_v1');},pending);
+    await page.goto('http://127.0.0.1:5174/?instagram=return&state=untrusted-query-state');
+    await page.getByText(/could not be matched to this browser/).waitFor();
+    assert.equal(new URL(page.url()).search,'');assert.equal(oauthCompletions,completedBefore);
+  }
+  check('D2 missing, wrong-actor and expired browser context reject query-state fallback and replay without callback requests');
+
+  publishingCallbackFailure=true;
+  await page.getByRole('button',{name:'Reauthorize publishing',exact:true}).click();
+  await page.getByRole('checkbox',{name:'I authorize requesting publishing permissions for this account.'}).check();
+  await page.getByRole('button',{name:'Continue to Instagram',exact:true}).click();
+  await page.getByText(/Instagram authorization could not be verified/).waitFor();
+  assert.equal(instagramConnections.length,1);publishingCallbackFailure=false;
+  check('D2 failed publishing completion preserves the basic connection and never claims a new grant');
+
+  publishingVerified=false;publishingRevoked=true;
+  await page.getByRole('button',{name:'Check publishing permission',exact:true}).click();
+  await permission.getByRole('status').filter({hasText:'Revoked'}).waitFor();
+  publishingRevoked=false;publishingVerified=true;
+  await page.getByRole('button',{name:'Check publishing permission',exact:true}).click();
+  await permission.getByRole('status').filter({hasText:/^Publishing permission: Verified$/}).waitFor();
+  check('D2 permission refresh reflects provider revocation and subsequent positive verification');
+
+  studioRole='admin';await page.reload();
+  await permission.getByText('A workspace owner must authorize publishing permissions.',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Reauthorize publishing',exact:true}).count(),0);
+  assert.equal(await page.getByRole('button',{name:'Upgrade to publishing',exact:true}).count(),0);
+  const adminBefore=oauthCompletions;
+  await page.evaluate(()=>sessionStorage.setItem('webc_instagram_oauth_v1',JSON.stringify({version:1,purpose:'publishing',actor:'user_fixture',organization:'org-studio',connectionId:'conn-1',state:'P'.repeat(43),createdAt:Date.now()})));
+  await page.goto('http://127.0.0.1:5174/?instagram=return');
+  await page.getByText(/could not be matched to this browser/).waitFor();assert.equal(oauthCompletions,adminBefore);
+  studioRole='owner';await page.reload();await page.getByRole('button',{name:'Reauthorize publishing',exact:true}).waitFor();
+  check('D2 non-owner cannot request or complete publishing upgrade after role revocation');
 
   // Responsive layout regression suite across mobile viewports (320px, 375px, 390px, 430px) in both light and dark modes
   const cardLocator = page.locator('.connection-card.provider-instagram').filter({ hasText: '@thecreative.studio' });
   const copyLocator = cardLocator.locator('.connection-copy');
   const pillLocator = cardLocator.locator('.status-pill');
-  const actionsLocator = cardLocator.locator('.connection-actions');
+  const actionsLocator = cardLocator.locator(':scope > .connection-actions');
   const refreshBtn = cardLocator.getByRole('button', { name: 'Refresh', exact: true });
   const disconnectBtn = cardLocator.getByRole('button', { name: 'Disconnect', exact: true });
 
@@ -627,6 +703,8 @@ try {
 
   // Re-link Instagram connection for publishing workflow
   await page.getByRole('button', { name: 'Connect Instagram', exact: true }).click();
+  await page.getByRole('checkbox',{name:'I consent to connecting this account for basic profile access.'}).check();
+  await page.getByRole('button',{name:'Continue to Instagram',exact:true}).click();
   await page.getByRole('heading', { name: 'Connected Instagram Account', exact: true }).waitFor();
 
   // Populate ready media asset for publishing selection

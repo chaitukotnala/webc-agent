@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, useState, useEffect, type FormEvent } from 'react';
 import {AuthenticatedImage} from './AuthenticatedImage.tsx';
 import {scheduleChoices,submissionKey,type Submission} from './publishing-workflow.ts';
+import {verifiedPublishingCapability,type PublishingCapability} from './instagram-oauth.ts';
 
-interface Capability {canPublish:boolean;reasons:readonly string[];publishingAccountId:string|null}
+type Capability=PublishingCapability;
 interface Execution {state:string;reason:string;cancelRequested:boolean;mediaId:string|null}
 interface DispatchEvent {operation:string;phase:string;outcome:string;created_at:number;attempt_id:string}
 
@@ -88,6 +89,8 @@ export interface PublishingModalProps {
   readonly api: <T = unknown>(path: string, init?: RequestInit) => Promise<T>;
   readonly onClose: () => void;
   readonly onJobCreated?: (() => void) | undefined;
+  readonly capabilityRevision?:number;
+  readonly onManageConnection?:()=>void;
 }
 
 export function PublishingModal({
@@ -100,7 +103,9 @@ export function PublishingModal({
   profiles,
   api,
   onClose,
-  onJobCreated
+  onJobCreated,
+  capabilityRevision=0,
+  onManageConnection
 }: PublishingModalProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const returnFocus = useRef(document.activeElement);
@@ -184,9 +189,9 @@ export function PublishingModal({
   useEffect(()=>{
     let active=true;setCapability(null);
     if(selectedConnectionId)void api<{capability:Capability}>(`/api/organizations/${encodeURIComponent(org)}/instagram/publishing/capability?connectionId=${encodeURIComponent(selectedConnectionId)}`)
-      .then(r=>{if(active)setCapability(r.capability);}).catch(()=>{if(active)setCapability({canPublish:false,publishingAccountId:null,reasons:['Publishing permission could not be verified.']});});
+      .then(r=>{if(active)setCapability(r.capability);}).catch(()=>{if(active)setCapability({connectionId:selectedConnectionId,canPublish:false,state:'unlinked',accountType:null,publishingAccountId:null,expiresAt:null,expired:false,reasons:['Publishing permission could not be verified.']});});
     return()=>{active=false;};
-  },[org,selectedConnectionId,api]);
+  },[org,selectedConnectionId,api,capabilityRevision]);
 
   // Load Media Assets and existing Jobs
   useEffect(() => {
@@ -535,12 +540,13 @@ export function PublishingModal({
             <span className="field-help">
               {connections.length === 0
                 ? 'Connect an Instagram Professional account to proceed.'
-                : capability?.canPublish?'Publishing grant verified; real dispatch remains disabled.':capability?.reasons.join(' ')||'Verifying publishing permission…'}
+                : verifiedPublishingCapability(capability,selectedConnectionId)?'Publishing grant verified; real dispatch remains disabled.':capability?.reasons.join(' ')||'Publishing permission is unverified or expired.'}
             </span>
           </label>
         </div>
 
         {/* Media Asset Picker */}
+        {onManageConnection&&<button type="button" className="outline-button" disabled={busy} onClick={onManageConnection}>Manage Instagram permission</button>}
         <div className="field-label">
           2. Select Validated Media Asset *
           {loadingData ? (
@@ -678,7 +684,7 @@ export function PublishingModal({
               !selectedDraft ||
               !selectedAsset ||
               !selectedConnectionId ||
-              !capability?.canPublish ||
+              !verifiedPublishingCapability(capability,selectedConnectionId) ||
               mediaEligibilityBlocked ||
               (scheduleMode === 'scheduled' && !computedUtc)
             }
@@ -752,7 +758,7 @@ export function PublishingModal({
                 <button
                   type="button"
                   className="primary-button"
-                  disabled={busy || !ownerConsentChecked || isDraftStale || !capability?.canPublish || !!submission?.jobId}
+                  disabled={busy || !ownerConsentChecked || isDraftStale || !verifiedPublishingCapability(capability,selectedConnectionId) || !!submission?.jobId}
                   onClick={() => void handleApproveAndEnqueue()}
                 >
                   {busy ? 'Recording Approval…' : 'Approve & Enqueue Job'}

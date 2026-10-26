@@ -6,6 +6,8 @@ import { PublishingModal } from './PublishingModal.tsx';
 import { ThemeToggle } from './theme.tsx';
 import { M3Simulation } from './M3Simulation.tsx';
 import { MediaLibrary } from './MediaLibrary.tsx';
+import {InstagramConsentDialog,InstagramPublishingPermission} from './InstagramAuthorization.tsx';
+import {INSTAGRAM_PENDING_KEY,parsePendingInstagramOAuth,instagramAuthorizationState,instagramCompletionPath,type InstagramOAuthPurpose} from './instagram-oauth.ts';
 
 interface Organization { id: string; name: string; role: 'owner' | 'admin' | 'member' }
 interface Draft {
@@ -89,6 +91,10 @@ function Workspace() {
   const [instagramSetup, setInstagramSetup] = useState<InstagramSetupStatus | null>(null);
   const [instagramConnections, setInstagramConnections] = useState<InstagramConnectionRecord[]>([]);
   const [instagramProfiles, setInstagramProfiles] = useState<Record<string, InstagramProfileRecord>>({});
+  const [oauthConsent,setOauthConsent]=useState<{purpose:InstagramOAuthPurpose;connectionId:string|null;org:string;actor:string}|null>(null);
+  const [instagramNotice,setInstagramNotice]=useState('');
+  const [capabilityRevision,setCapabilityRevision]=useState(0);
+  const activeActor=useRef(userId);activeActor.current=userId;
   const [members, setMembers] = useState<Member[]>([]);
   const [events, setEvents] = useState<AuditEvent[]>([]);
   const [section, setSection] = useState<'workspace' | 'media' | 'members' | 'audit'>('workspace');
@@ -175,6 +181,7 @@ function Workspace() {
     setDrafts([]);
     setConnections([]);
     setInstagramConnections([]);
+    setInstagramProfiles({});
     const prefix = `/api/organizations/${encodeURIComponent(orgId)}`;
     const [draftResult, connectionResult, igResult] = await Promise.all([
       api<{ drafts: Draft[] }>(`${prefix}/drafts`),
@@ -213,52 +220,37 @@ function Workspace() {
     }
   }, [api, organizations]);
 
-  // OAuth return handler
+  useEffect(()=>{setOauthConsent(null);setInstagramNotice('');},[organizationId,userId]);
+
+  // Purpose-bound routing context never replaces the backend's one-use state/browser proof.
   useEffect(() => {
-    if (!isSignedIn || !organizationId) return;
+    if (!isSignedIn || !userId || !organizationId || loading) return;
     const params = new URLSearchParams(window.location.search);
     const instagramParam = params.get('instagram');
     if (!instagramParam) return;
-
-    if (instagramParam === 'failed') {
-      window.history.replaceState({}, '', window.location.pathname);
-      setError('Instagram connection was cancelled or denied.');
-      return;
+    window.history.replaceState({}, '', window.location.pathname);
+    let pending;
+    try {
+      pending=parsePendingInstagramOAuth(sessionStorage.getItem(INSTAGRAM_PENDING_KEY),userId);
+      sessionStorage.removeItem(INSTAGRAM_PENDING_KEY);
+      sessionStorage.removeItem('webc_instagram_pending_state');sessionStorage.removeItem('webc_instagram_pending_org');
+    }catch{pending=null;}
+    const target=organizations.find(o=>o.id===pending?.organization);
+    if(instagramParam!=='return'||!pending||!target||
+      (pending.purpose==='publishing'?target.role!=='owner':!['owner','admin'].includes(target.role))) {
+      setInstagramNotice('Instagram authorization was cancelled, expired, or could not be matched to this browser and workspace. Start a new request. No publishing permission has been assumed.');return;
     }
-
-    if (instagramParam === 'return') {
-      const state = sessionStorage.getItem('webc_instagram_pending_state') || params.get('state');
-      const targetOrg = sessionStorage.getItem('webc_instagram_pending_org') || organizationId;
-      sessionStorage.removeItem('webc_instagram_pending_state');
-      sessionStorage.removeItem('webc_instagram_pending_org');
-      window.history.replaceState({}, '', window.location.pathname);
-
-      if (!state) {
-        setError('Instagram callback is missing required state.');
-        return;
-      }
-
-      if (targetOrg && targetOrg !== organizationId) {
-        setOrganizationId(targetOrg);
-      }
-
-      setWorking(true);
-      setError('');
-      api<{ connection: { id: string; status: string } }>(
-        `/api/organizations/${encodeURIComponent(targetOrg)}/instagram/callback`,
-        { method: 'POST', body: JSON.stringify({ state }) }
-      )
-        .then(async () => {
-          await loadWorkspace(targetOrg);
-        })
-        .catch(reason => {
-          setError(message(reason));
-        })
-        .finally(() => {
-          setWorking(false);
-        });
-    }
-  }, [api, isSignedIn, loadWorkspace, organizationId]);
+    const targetOrg=pending.organization,actor=userId;
+    if(targetOrg!==organizationId)setOrganizationId(targetOrg);
+    setWorking(true);setInstagramNotice('Completing Instagram authorization…');
+    void api(instagramCompletionPath(pending),{method:'POST',credentials:'same-origin',body:JSON.stringify({state:pending.state})})
+      .then(async()=>{if(activeActor.current===actor&&activeOrg.current===targetOrg){
+        setInstagramNotice(pending.purpose==='publishing'?'Publishing authorization returned. Checking verified permissions; real publishing remains disabled.':'Instagram profile connection completed. Publishing requires separate authorization.');
+        setCapabilityRevision(x=>x+1);await loadWorkspace(targetOrg);
+      }})
+      .catch(()=>{if(activeActor.current===actor&&activeOrg.current===targetOrg)setInstagramNotice('Instagram authorization could not be verified. The request may have expired, been denied, used another account, or lost browser/workspace authorization. Check the connection before starting a new request.');})
+      .finally(()=>setWorking(false));
+  }, [api, isSignedIn, userId, loadWorkspace, organizationId, organizations, loading]);
 
   useEffect(() => {
     if (!selected) {
@@ -304,25 +296,23 @@ function Workspace() {
 
   async function connectInstagram() {
     if (!selected) return;
-    const org = selected.id;
-    setWorking(true);
-    setError('');
-    try {
-      const res = await api<{ authorizationUrl: string }>(
-        `/api/organizations/${encodeURIComponent(org)}/instagram/start`,
-        { method: 'POST', body: JSON.stringify({ consent: 'profile-v1' }) }
-      );
-      const url = new URL(res.authorizationUrl);
-      const state = url.searchParams.get('state');
-      if (state) {
-        sessionStorage.setItem('webc_instagram_pending_state', state);
-        sessionStorage.setItem('webc_instagram_pending_org', org);
-      }
-      window.location.href = res.authorizationUrl;
-    } catch (reason) {
-      setError(message(reason));
-      setWorking(false);
-    }
+    setOauthConsent({purpose:'basic',connectionId:null,org:selected.id,actor:userId??''});
+  }
+
+  async function authorizeInstagram() {
+    const consent=oauthConsent;
+    if(!consent||consent.org!==activeOrg.current||consent.actor!==activeActor.current||
+      !instagramSetup?.liveOAuthEnabled||instagramSetup.syntheticConnectionsAvailable||
+      (consent.purpose==='publishing'?selected?.role!=='owner':!canManageDrafts))throw new Error('Authorization unavailable');
+    // Fail before a start request if browser storage cannot retain the routing context.
+    sessionStorage.removeItem(INSTAGRAM_PENDING_KEY);
+    const prefix=`/api/organizations/${encodeURIComponent(consent.org)}/instagram`;
+    const response=await api<{authorizationUrl:string}>(consent.purpose==='basic'?`${prefix}/start`:`${prefix}/connections/${encodeURIComponent(consent.connectionId!)}/upgrade`,
+      {method:'POST',credentials:'same-origin',body:JSON.stringify({consent:consent.purpose==='basic'?'profile-v1':'publishing-v1'})});
+    if(consent.org!==activeOrg.current||consent.actor!==activeActor.current)throw new Error('Workspace changed');
+    const state=instagramAuthorizationState(response.authorizationUrl,consent.purpose,new URL(apiBase,window.location.href).origin);
+    sessionStorage.setItem(INSTAGRAM_PENDING_KEY,JSON.stringify({version:1,purpose:consent.purpose,connectionId:consent.connectionId,actor:consent.actor,organization:consent.org,state,createdAt:Date.now()}));
+    window.location.assign(response.authorizationUrl);
   }
 
   async function refreshInstagram(connId: string) {
@@ -351,7 +341,7 @@ function Workspace() {
     setEditor({
       kind: 'delete',
       heading: 'Disconnect Instagram account?',
-      title: label,
+      title: `${label}. This removes WebC’s basic and publishing credentials and cancels undispatched jobs. In-flight or uncertain outcomes remain recorded for review; existing Instagram posts are not removed. This does not revoke the app permission in Instagram.`,
       confirmLabel: 'Disconnect',
       onSave: async () => {
         await api(
@@ -359,6 +349,7 @@ function Workspace() {
           { method: 'DELETE' }
         );
         await loadWorkspace(org);
+        if(activeOrg.current===org){setCapabilityRevision(x=>x+1);setInstagramNotice('WebC connection disconnected. To revoke the app permission too, remove this app in Instagram’s app permissions.');}
       }
     });
   }
@@ -507,6 +498,8 @@ function Workspace() {
           connections={instagramConnections}
           profiles={instagramProfiles}
           api={api}
+          capabilityRevision={capabilityRevision}
+          onManageConnection={()=>{setShowPublishingModal(false);setInstagramNotice('Manage publishing permission on the Instagram connection card below.');}}
           onClose={() => {
             setShowPublishingModal(false);
             setPublishingModalDraftId(null);
@@ -516,6 +509,10 @@ function Workspace() {
           }}
         />
       )}
+      {oauthConsent&&selected&&oauthConsent.org===selected.id&&oauthConsent.actor===userId&&<InstagramConsentDialog
+        key={`${userId}:${selected.id}:${oauthConsent.connectionId}:${oauthConsent.purpose}`}
+        purpose={oauthConsent.purpose} account={instagramProfiles[oauthConsent.connectionId??'']?.username?`@${instagramProfiles[oauthConsent.connectionId!]!.username}`:'the connected account'}
+        onConfirm={authorizeInstagram} onClose={()=>setOauthConsent(null)}/>}
       <header className={scrolled ? 'topbar scrolled' : 'topbar'}>
         <a className="wordmark" href="/" aria-label="WebC Agent home">
           <span className="logo-tile"><img className="brand-logo" src="/aiwebc-logo.png" alt="" /></span>
@@ -553,10 +550,11 @@ function Workspace() {
                 onClick={() => setSection('audit')}>Audit history</button>
             </nav>
           )}
-          <p className="sidebar-note">Only mock connections are available. Publishing is disabled.</p>
+          <p className="sidebar-note">Account permissions and post approval are separate. Real publishing is disabled.</p>
         </aside>
 
         <section className="content" id="workspace-content" tabIndex={-1}>
+          {instagramNotice&&<div className="notice" role="status">{instagramNotice}</div>}
           {error && (
             <div className="notice error" role="alert">
               {error}
@@ -589,7 +587,8 @@ function Workspace() {
                 {instagramConnections.length > 0 && (
                   <>
                     <div className="section-heading">
-                      <div><h2>Connected Instagram Account</h2><p>Official Instagram Professional account linked with read-only basic access.</p></div>
+                      <div><h2>Connected Instagram Account</h2><p>Basic profile access and publishing permission are verified separately.</p></div>
+                      <button className="outline-button" disabled={working} onClick={()=>{void loadWorkspace(organizationId).catch(()=>setInstagramNotice('Connections could not be refreshed. Check workspace access and try again.'));}}>Reload Instagram connections</button>
                     </div>
                     <div className="connection-grid">
                       {instagramConnections.map(conn => {
@@ -613,6 +612,13 @@ function Workspace() {
                                   onClick={() => void disconnectInstagram(conn)}>Disconnect</button>
                               </div>
                             )}
+                            <InstagramPublishingPermission key={`${userId}:${selected?.id}:${conn.id}:${conn.expiresAt}`}
+                              org={organizationId} connectionId={conn.id} isOwner={selected?.role==='owner'}
+                              oauthEnabled={instagramSetup?.liveOAuthEnabled===true} synthetic={instagramSetup?.syntheticConnectionsAvailable===true}
+                              basicExpired={conn.expired} api={api}
+                              onStatusChanged={()=>setCapabilityRevision(x=>x+1)}
+                              onUpgrade={()=>setOauthConsent({purpose:'publishing',connectionId:conn.id,org:organizationId,actor:userId??''})}/>
+                            {conn.expired&&canManageDrafts&&instagramSetup?.liveOAuthEnabled&&<button className="outline-button" disabled={working} onClick={()=>void connectInstagram()}>Reconnect basic access</button>}
                           </article>
                         );
                       })}
@@ -646,7 +652,7 @@ function Workspace() {
                     ) : (
                       <button className="outline-button" disabled>Connect Instagram — coming next</button>
                     )}
-                    <details><summary>What access is planned?</summary><p>Profile only first. Published-post analysis, multilingual AI feedback and generation are later milestones, not available features. Analysis will require a separate opt-in, a data-use notice and permission checks.</p></details>
+                    <details><summary>What access is requested?</summary><p>Basic connection reads your profile ID and username. An owner may separately request publishing permission, which must be verified for the same Professional account. Real posting remains disabled and requires separate content approval.</p></details>
                   </section>
                 )}
 

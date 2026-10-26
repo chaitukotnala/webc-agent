@@ -311,3 +311,9 @@ Historical DONE media rows describe local foundations, not durable/publishing ac
 | H031-B-CAPABILITY | DONE | Local developer evidence: final check 236/236 (22 H031, 33 B3), UI 21/21, integrated Studio 9/9 via IPv6 loopback copy preserving owner demo, smoke/staging dry-run/diff PASS. Additive 0016 preserves historical tables/ciphertext and foreign keys. Does not mean independent or trusted-media acceptance. |
 | H031-B-TRUSTED-JPEG | BLOCKED | No vetted Worker decoder/color pipeline installed. Select/pin/license-review and prove real JPEG entropy/profile/sRGB handling, canonical bytes and total CPU/memory bounds. Keep null verifier and publishEligible:false until accepted. Owner attachment explicitly permits this fail-closed dependency outcome. |
 | H031-B-INDEPENDENT-QA | NOT_STARTED | Review signed/persisted bindings, scoped owner delegation, final authorization fences, expiry/cancellation/uncertainty, quota races, response-loss policy, GET/HEAD, defaults, migration preservation and platform URL logging. Independent acceptance required before external activation. |
+## D2 — Publishing OAuth UI (2026-10-26)
+
+| ID | Status | Scope / acceptance |
+| --- | --- | --- |
+| D2-PUBLISHING-OAUTH-UI | DONE | Developer completion on b2f22a9: explicit basic/publishing consent, owner upgrade, purpose/actor/workspace return context, shared positive capability display, status/revocation and accurate disconnect UI. Full check 239/239, browser 26/26, standard integrated Studio 9/9, focused 3/3, smoke PASS. See M3_PUBLISHING_OAUTH_UI_REPORT.md. B1/H031/backend/migrations/owner changes preserved; no live or Git actions. |
+| D2-INDEPENDENT-QA | NOT_STARTED | Review D2 UI against existing B1 state/purpose/browser-cookie/owner/grant invariants; reproduce negative returns, role/tenant changes, expiry, failed upgrade, revocation and synthetic compatibility. Live HTTPS/Meta configuration acceptance remains separate. No publishing or H031 activation. |

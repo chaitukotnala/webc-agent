@@ -1,3 +1,19 @@
+# Current state — D2: publishing OAuth UI developer verification complete
+
+Date: 2026-10-26 (Asia/Calcutta). Developer: Codex. Branch `m3-ai-content-studio`; HEAD `b2f22a9990ec6e8ce79e7fd9c2686859b52a6fce`, unchanged. H031-B is present in the owner's local Git checkpoint. Existing `.gitignore` and `.vscode/settings.json` changes preserved.
+
+Report: [D2 Publishing OAuth UI](../M3_PUBLISHING_OAUTH_UI_REPORT.md). Explicit basic/publishing consent, owner-only upgrade/reauthorize controls, actor/workspace/purpose-bound browser return routing, positive capability display and shared PublishingModal eligibility, refresh/expiry/revocation feedback, accurate disconnect semantics and synthetic Studio compatibility are implemented. B1 backend/cookies/grants and H031 code/configuration remain unchanged. Real publishing and media delivery remain disabled.
+
+Actual checks: `npm run check` **239/239 PASS**, zero failures/skips/cancellations, 168.03s; boundaries, typecheck and both builds PASS. Final additional typecheck PASS. Browser regression **26/26 PASS**, standard integrated Studio **9/9 PASS**, focused D2 **3/3 PASS**, synthetic smoke PASS. Integrated test uses real local Worker/D1/R2, observes zero provider outbound requests and preserves one-job recovery/restart/uncertain pins. Browser OAuth is intercepted synthetic provider/API navigation; real Meta/HTTPS-cookie acceptance is not claimed. Logs: `work/d2-oauth-ui/`.
+
+Changed files: new `apps/web/src/instagram-oauth.ts`, `InstagramAuthorization.tsx`, `tests/instagram-oauth-ui.test.ts`; App, PublishingModal, styles, expanded browser script, implementation report and all three handoffs. No backend, dependency, infrastructure, migration or credential modifications. No commit/push, deployment, remote configuration, real Meta operation or real disconnection/reauthorization.
+
+Next: **D2-INDEPENDENT-QA** reviews frontend purpose routing, consent, context changes, positive capability display, failure/replay and disconnect semantics against existing B1 tests. Use the report's manual Meta configuration checklist only for a separately authorized live OAuth acceptance test. **H031-B-TRUSTED-JPEG** and **H031-B-INDEPENDENT-QA** remain outstanding; live transport/activation and unrelated M3 work do not begin automatically. Recommendation: GO to independent D2 review; NO-GO for live publishing/media delivery.
+
+Historical checkpoints follow unchanged.
+
+---
+
 # Current state — H031-B: capability verified; trusted JPEG dependency blocked
 
 Date: 2026-10-26 (Asia/Calcutta). Developer: Codex. Branch `m3-ai-content-studio`; baseline `6918515ffe1e6c2414a1e1672789917513fcb000`. Owner attachment authorizes H031-B with master-review C1–C8. Existing `.gitignore`, `.vscode/settings.json` and pre-existing documentation edits preserved. No commit/push or remote actions.
