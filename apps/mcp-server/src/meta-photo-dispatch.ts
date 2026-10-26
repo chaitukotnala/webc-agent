@@ -20,6 +20,7 @@ export function createSimulatedMetaPhotoDispatcher(input:DispatchInput,transport
   const provider=new MetaInstagramPhotoAdapter({kind:'meta',fetch:transport.fetch,async authorize(context,path,params){
     try {
       let proof=await photo.dispatchProof(org,job);
+      if(proof.manifest.kind!=='PHOTO')return false;
       if(params.image_url&&!await mediaDelivery.authorizesPhotoUrl(identity,org,job,params.image_url,proof.digest))return false;
       // Capability verification awaited crypto/D1; repeat authorization before the final SQL fence.
       proof=await photo.dispatchProof(org,job);

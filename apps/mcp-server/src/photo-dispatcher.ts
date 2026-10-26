@@ -10,6 +10,7 @@ const terminal=(s:State)=>['published','failed','blocked','canceled'].includes(s
 const uncertain=(s:State)=>['creating','publishing','create_unknown','publish_unknown','published_reference_pending'].includes(s);
 
 export interface PhotoDispatchStatus {
+  children?:{ordinal:number;state:string}[];
   mode: 'mock'|'meta';
   dispatchEnabled: false;
   publishEligible: false;
@@ -51,7 +52,10 @@ export class PhotoDispatcher {
   private read(org:string,id:string) {return this.sql('SELECT * FROM photo_executions WHERE organization_id=? AND job_id=?',[org,id]).first<Execution>();}
   async status(org:string,id:string):Promise<PhotoDispatchStatus> {
     await this.owner(org);const job=await this.photo.job(org,id);await this.checkSchema();const r=await this.read(org,id);
+    const carousel=await this.sql("SELECT 1 FROM photo_approvals WHERE organization_id=? AND id=? AND json_extract(manifest,'$.kind')='CAROUSEL'",[org,job.approval_id]).first();
+    const children=carousel?(await this.sql('SELECT ordinal,state FROM carousel_children WHERE organization_id=? AND job_id=? ORDER BY ordinal',[org,id]).all<{ordinal:number;state:string}>()).results:undefined;
     return {mode:r?.mode??this.provider.mode,dispatchEnabled:false,publishEligible:false,
+      ...(children?{children}:{}),
       state:r?.state??(job.state==='canceled'?'canceled':'not_started'),reason:r?.reason??'none',
       cancelRequested:!!r?.cancel_requested,mediaId:r?.state==='published'?r.media_id:null};
   }
@@ -77,10 +81,14 @@ export class PhotoDispatcher {
       AND EXISTS(SELECT 1 FROM photo_budget_reservations b WHERE b.organization_id=j.organization_id AND b.job_id=j.id AND b.state='held'))`,
       a:[...proof.fence.args,org,id,this.identity.subject,this.now(),this.now(),proof.digest]};
   }
-  private async finish(org:string,id:string,lease:string,state:State,reason:string,attempt=crypto.randomUUID(),operation='recover',phase='recovery',extra:{container?:string;media?:string;delay?:number}={}) {
-    await this.db.batch([this.sql(`UPDATE photo_executions SET state=?,reason=?,container_id=COALESCE(?,container_id),media_id=COALESCE(?,media_id),
+  private async finish(org:string,id:string,lease:string,state:State,reason:string,attempt=crypto.randomUUID(),operation='recover',phase='recovery',extra:{container?:string;media?:string;delay?:number;child?:{ordinal:number;container:string;state:'processing'|'finished'}}={}) {
+    await this.db.batch([
+      ...(extra.child?[this.sql(`UPDATE carousel_children SET container_id=?,state=? WHERE organization_id=? AND job_id=? AND ordinal=?
+        AND EXISTS(SELECT 1 FROM photo_executions WHERE organization_id=? AND job_id=? AND lease_token=?)`,
+        [extra.child.container,extra.child.state,org,id,extra.child.ordinal,org,id,lease])]:[]),
+      this.sql(`UPDATE photo_executions SET state=?,reason=?,container_id=CASE WHEN ? THEN NULL ELSE COALESCE(?,container_id) END,media_id=COALESCE(?,media_id),
       lease_token=NULL,lease_until=NULL,next_at=?,updated_at=? WHERE organization_id=? AND job_id=? AND lease_token=?`,
-      [state,reason,extra.container??null,extra.media??null,this.now()+(extra.delay??0),this.now(),org,id,lease]),
+      [state,reason,extra.child?.state==='finished'?1:0,extra.container??null,extra.media??null,this.now()+(extra.delay??0),this.now(),org,id,lease]),
       this.event(org,id,attempt,phase,operation,await photoDigest({org,id,attempt,operation}),reason)]);
   }
   async cancel(org:string,id:string):Promise<PhotoDispatchStatus> {
@@ -123,7 +131,13 @@ export class PhotoDispatcher {
     if(e.cancel_requested) {
       await this.finish(org,id,lease,uncertain(e.state)?e.state:'canceled','cancellation_requested',undefined,'recover','recovery',{delay:60_000});return this.status(org,id);
     }
-    if(e.reads>=20){await this.finish(org,id,lease,uncertain(e.state)?e.state:'blocked','read_budget',undefined,'recover','recovery',{delay:86_400_000});return this.status(org,id);}
+    if(e.reads>=(proof.manifest.kind==='CAROUSEL'?64:20)){await this.finish(org,id,lease,uncertain(e.state)?e.state:'blocked','read_budget',undefined,'recover','recovery',{delay:86_400_000});return this.status(org,id);}
+    if(proof.manifest.kind==='CAROUSEL'){
+      if(this.provider.mode!=='mock'||!this.provider.carousel){await this.finish(org,id,lease,'blocked','carousel_mock_only');return this.status(org,id);}
+      const child=await this.sql("SELECT ordinal,container_id,state FROM carousel_children WHERE organization_id=? AND job_id=? AND state<>'finished' ORDER BY ordinal LIMIT 1",[org,id])
+        .first<{ordinal:number;container_id:string|null;state:string}>();
+      if(child){await this.carouselChild(org,id,lease,e,proof,child);return this.status(org,id);}
+    }
     // One provider operation per durable intent. Reads are also bounded and recorded.
     let op:'quota'|'create'|'container'|'publish'|'verify';
     if(e.state==='claimed')op='quota';
@@ -141,14 +155,17 @@ export class PhotoDispatcher {
     }
     if(op==='create') {
       let imageUrl='https://media.invalid/photo/'+id;
-      if(this.mediaDelivery) {
+      if(this.mediaDelivery&&proof.manifest.kind==='PHOTO') {
         try {imageUrl=await this.mediaDelivery.issue(this.identity,org,id,lease);}
         catch {await this.finish(org,id,lease,'blocked','media_delivery_unavailable');return this.status(org,id);}
         // Issuance may await storage/validation. Repeat the exact authorization proof before create intent.
         try {proof=await this.photo.dispatchProof(org,id);}
         catch {await this.finish(org,id,lease,'blocked','authorization_or_media');return this.status(org,id);}
       }
-      const r=await this.call(org,id,lease,proof,op,()=>this.provider.createPhoto({...proof.context,dispatchLease:lease},{caption:proof.manifest.caption,imageUrl}));
+      const children=proof.manifest.kind==='CAROUSEL'?(await this.sql('SELECT container_id FROM carousel_children WHERE organization_id=? AND job_id=? ORDER BY ordinal',[org,id]).all<{container_id:string}>()).results.map(c=>c.container_id):[];
+      const r=await this.call(org,id,lease,proof,op,()=>proof.manifest.kind==='CAROUSEL'?
+        this.provider.carousel!.createParent({...proof.context,dispatchLease:lease},{children,caption:proof.manifest.caption}):
+        this.provider.createPhoto({...proof.context,dispatchLease:lease},{caption:proof.manifest.caption,imageUrl}));
       if(r)await this.finish(org,id,lease,r.kind==='success'?'processing':r.kind==='unknown'?'create_unknown':'failed',r.kind==='success'?'container_created':r.kind==='unknown'?'create_unknown':r.reason,undefined,'recover','recovery',r.kind==='success'?{container:r.value.containerId,delay:60_000}:{});
     }else if(op==='publish') {
       if(!e.container_id)throw new Error('Container unavailable');
@@ -163,16 +180,37 @@ export class PhotoDispatcher {
         await this.finish(org,id,lease,state,status==='FINISHED'&&!uncertain(e.state)?'ready_to_publish':status??(r.kind==='rejected'?r.reason:'read_unknown'),undefined,'recover','recovery',{delay:status==='FINISHED'?0:r.kind==='rejected'?r.retryAfter:60_000});
       }
     }else if(op==='verify') {
-      const r=await this.call(org,id,lease,proof,op,()=>this.provider.verifyMedia({...proof.context,dispatchLease:lease},e.media_id!));
+      const r=await this.call(org,id,lease,proof,op,()=>proof.manifest.kind==='CAROUSEL'?this.provider.carousel!.verify({...proof.context,dispatchLease:lease},e.media_id!):this.provider.verifyMedia({...proof.context,dispatchLease:lease},e.media_id!));
       if(r)await this.finish(org,id,lease,r.kind==='success'&&r.value.mediaId===e.media_id&&r.value.accountId===proof.context.accountId?'published':'published_reference_pending',r.kind==='success'?'verified':'verification_pending',undefined,'recover','recovery',{delay:r.kind==='rejected'?r.retryAfter:60_000});
     }
     return this.status(org,id);
   }
+  private async carouselChild(org:string,id:string,lease:string,e:Execution,p:Awaited<ReturnType<PhotoPublishingStore['dispatchProof']>>,child:{ordinal:number;container_id:string|null;state:string}) {
+    const item=p.manifest.items?.[child.ordinal];
+    if(!item){await this.finish(org,id,lease,'blocked','carousel_manifest');return;}
+    if(child.state==='pending'){
+      const quota=await this.call(org,id,lease,p,'quota',()=>this.provider.quota(p.context));
+      if(!quota)return;
+      if(quota.kind!=='success'||quota.value.usage>=quota.value.total){await this.finish(org,id,lease,e.state,'provider_quota',undefined,'recover','recovery',{delay:quota.kind==='rejected'?quota.retryAfter:60000});return;}
+      try{p=await this.photo.dispatchProof(org,id);}catch{await this.finish(org,id,lease,'blocked','authorization_or_media');return;}
+      const result=await this.call(org,id,lease,p,'create',()=>this.provider.carousel!.createChild(p.context,{assetId:item.assetId,assetHash:item.assetSha256,ordinal:child.ordinal}));
+      if(result)await this.finish(org,id,lease,result.kind==='success'?'processing':result.kind==='unknown'?'create_unknown':'failed',result.kind==='success'?'child_created':result.kind==='unknown'?'create_unknown':result.reason,undefined,'recover','recovery',
+        result.kind==='success'?{container:result.value.containerId,delay:60000,child:{ordinal:child.ordinal,container:result.value.containerId,state:'processing'}}:{});
+    }else{
+      if(!child.container_id){await this.finish(org,id,lease,'create_unknown','child_reference_missing');return;}
+      const result=await this.call(org,id,lease,p,'container',()=>this.provider.container(p.context,child.container_id!));
+      if(!result)return;
+      if(result.kind==='success'&&result.value.status==='FINISHED')await this.finish(org,id,lease,'claimed','child_finished',undefined,'recover','recovery',
+        {child:{ordinal:child.ordinal,container:child.container_id,state:'finished'}});
+      else await this.finish(org,id,lease,result.kind==='success'&&['ERROR','EXPIRED'].includes(result.value.status)?'failed':result.kind==='success'&&result.value.status==='PUBLISHED'?'create_unknown':'processing',
+        result.kind==='success'?result.value.status:'child_pending',undefined,'recover','recovery',{delay:result.kind==='rejected'?result.retryAfter:60000});
+    }
+  }
   private async call<T>(org:string,id:string,lease:string,p:Awaited<ReturnType<PhotoPublishingStore['dispatchProof']>>,op:string,action:()=>Promise<PhotoOutcome<T>>):Promise<PhotoOutcome<T>|null> {
     const f=this.eligible(org,id,p),attempt=crypto.randomUUID(),fingerprint=await photoDigest({digest:p.digest,op});
     const result=await this.db.batch([this.sql(`UPDATE photo_executions SET state=CASE WHEN ?='create' THEN 'creating' WHEN ?='publish' THEN 'publishing' ELSE state END,
-      reads=reads+1,updated_at=? WHERE organization_id=? AND job_id=? AND lease_token=? AND lease_until>? AND cancel_requested=0 AND reads<20 AND ${f.q} RETURNING job_id`,
-      [op,op,this.now(),org,id,lease,this.now(),...f.a]),this.event(org,id,attempt,'intent',op,fingerprint,'pending')]);
+      reads=reads+1,updated_at=? WHERE organization_id=? AND job_id=? AND lease_token=? AND lease_until>? AND cancel_requested=0 AND reads<? AND ${f.q} RETURNING job_id`,
+      [op,op,this.now(),org,id,lease,this.now(),p.manifest.kind==='CAROUSEL'?64:20,...f.a]),this.event(org,id,attempt,'intent',op,fingerprint,'pending')]);
     if(!result[0]?.results.length)return null;
     let outcome:PhotoOutcome<T>;try{outcome=await action();}catch{outcome={kind:'unknown',reason:'transport'};}
     // Result journal and provider identifiers must commit together before the next operation.

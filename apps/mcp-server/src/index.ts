@@ -5,6 +5,7 @@ import { authenticate, HttpError, type Identity } from '@aiwebc/identity';
 import type { D1Database } from '@cloudflare/workers-types';
 import { handleApiRequest } from './api.ts';
 import {localStudioEnabled,localStudioSetup,type LocalStudioEnv} from './local-studio.ts';
+import {scheduledPublishing,type SchedulerEnv} from './publishing-scheduler.ts';
 import {isMediaDeliveryPath,mediaDeliveryError} from './media-delivery.ts';
 import {loadMediaDelivery,type MediaDeliveryEnv} from './media-delivery-config.ts';
 import {trustedJpegVerifier,type TrustedJpegVerifier} from './trusted-media.ts';
@@ -13,7 +14,7 @@ import { handleInstagramCallbackRedirect, handleInstagramProviderRequest, isInst
 import { createAuthenticatedHandler, createHandler } from './server.ts';
 import { stagingConfig, authorizeStaging, stagingHeaders, checkStagingIngress, type StagingEnv } from './staging.ts';
 
-export interface Env extends InstagramEnv, StagingEnv, MediaEnv, LocalStudioEnv, MediaDeliveryEnv {
+export interface Env extends InstagramEnv, StagingEnv, MediaEnv, LocalStudioEnv, MediaDeliveryEnv, SchedulerEnv {
   APP_ENV?: string;
   ALLOW_TEST_IDENTITY?: string;
   CLERK_JWT_KEY?: string;
@@ -231,6 +232,9 @@ async function handleRequest(request: Request, env: Env, verifier:TrustedJpegVer
 
 /** Dependency selection is build-time server composition, never request-controlled. */
 export function createWorker(verifier:TrustedJpegVerifier|null=trustedJpegVerifier) { return {
+  async scheduled(_controller:unknown,env:Env) {
+    return scheduledPublishing(env);
+  },
   async fetch(request: Request, env: Env): Promise<Response> {
     try {
       const response = await handleRequest(request, env, verifier);

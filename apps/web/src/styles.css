@@ -514,6 +514,7 @@ footer { margin-top: 58px; border-top: 1px solid var(--line); padding-top: 18px;
 }
 .publishing-badge-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin-bottom: 8px;
@@ -1125,4 +1126,22 @@ footer { margin-top: 58px; border-top: 1px solid var(--line); padding-top: 18px;
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before { transition: none !important; scroll-behavior: auto !important; }
+}
+
+/* D5 ordered image selection remains keyboard accessible on narrow screens. */
+.carousel-editor fieldset { border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
+.carousel-choice { display: flex; align-items: center; gap: 10px; padding: 8px; overflow-wrap: anywhere; }
+.carousel-choice input { flex: 0 0 auto; }
+.carousel-sequence { display: grid; gap: 12px; padding: 0; list-style: none; }
+.carousel-sequence li { display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
+.carousel-sequence img { width: 80px; height: 80px; object-fit: contain; flex-shrink: 0; border-radius: 8px; }
+.carousel-sequence li>div { min-width: 0; overflow-wrap: anywhere; }
+.carousel-sequence code { display: block; word-break: break-all; font-size: 11px; }
+.carousel-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.carousel-actions button { min-height: 44px; }
+.publishing-modal .dialog-heading>div { min-width: 0; }
+.carousel-editor fieldset { min-width: 0; border-color: var(--line); }
+@media (max-width: 600px) {
+  .publishing-modal .history-job-row { flex-wrap: wrap; }
+  .publishing-modal .history-job-row>div { min-width: 0; max-width: 100%; }
 }

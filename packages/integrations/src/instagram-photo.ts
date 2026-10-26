@@ -4,6 +4,11 @@ export interface PhotoContext {accountId:string;accessToken:string;dispatchLease
 export type ContainerState='IN_PROGRESS'|'FINISHED'|'ERROR'|'EXPIRED'|'PUBLISHED';
 export interface PhotoProvider {
   readonly mode:'mock'|'meta';
+  readonly carousel?:{
+    createChild(c:PhotoContext,input:{assetId:string;assetHash:string;ordinal:number}):Promise<PhotoOutcome<{containerId:string}>>;
+    createParent(c:PhotoContext,input:{children:string[];caption:string}):Promise<PhotoOutcome<{containerId:string}>>;
+    verify(c:PhotoContext,id:string):Promise<PhotoOutcome<{mediaId:string;accountId:string}>>;
+  };
   quota(c:PhotoContext):Promise<PhotoOutcome<{usage:number;total:number;duration:number}>>;
   createPhoto(c:PhotoContext,input:{imageUrl:string;caption:string}):Promise<PhotoOutcome<{containerId:string}>>;
   container(c:PhotoContext,id:string):Promise<PhotoOutcome<{status:ContainerState}>>;

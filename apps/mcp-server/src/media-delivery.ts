@@ -72,6 +72,7 @@ export class MediaDeliveryService {
       await this.ready();const {photo,media}=this.stores(identity);
       if(this.options.allowedActors&&!this.options.allowedActors.has(identity.subject))throw unavailable();
       let proof=await photo.dispatchProof(org,job);const m=proof.manifest;
+      if(m.kind!=='PHOTO')throw unavailable();
       const {asset,bytes}=await media.readAssetBytes(org,m.assetId);
       if(!await verifyDeliveryMedia(bytes,asset,this.options.verifier))throw unavailable();
       const fresh=await photo.dispatchProof(org,job);

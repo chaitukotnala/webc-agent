@@ -325,3 +325,13 @@ Historical DONE media rows describe local foundations, not durable/publishing ac
 | D3-PHOTO-TRANSPORT | DONE | Local developer completion on c3449c8: explicit Meta mode, job-bound secure URL/request/lease fences, existing dispatcher recovery, copy-preserving 0017. Final check 259/259; focused D3 20/20; browser 26/26; standard integrated Studio 9/9; smoke, staging dry-run, browser-target bundle and diff PASS. Report: M3_D3_REAL_PHOTO_ADAPTER_REPORT.md. No real network composition, activation, cloud or Git actions. |
 | D3-INDEPENDENT-QA | NOT_STARTED | Review new broker, exact immutable request/lease fences, mode/schema isolation, migration preservation, fault recovery, H031 integration and disabled runtime. Confirm official response variants and identity namespace; developer mocks are not live acceptance. |
 | D3-LIVE-ACTIVATION | BLOCKED | Trusted JPEG/sRGB, independent H031/D3 security review, live OAuth acceptance and separately approved staging canary are outstanding. realPhotoReadiness always returns disabled; no environment string or synthetic fixture grants acceptance. D4 scheduling/real runtime composition is separate future work. |
+
+## D4 + D5 (2026-10-26)
+
+| ID | Status | Scope / acceptance |
+| --- | --- | --- |
+| D4-SCHEDULER | DONE | Developer local mock scope on 6cb7fe5: persisted service delegation, bounded scheduled handler, existing leases/recovery and explicit scope denials. Focused 4/4; final check 274/274; integrated future-due Worker journey passes. See M3_D4_SCHEDULER_IMPLEMENTATION_REPORT.md. No deployed Cron/live provider. |
+| D5-CAROUSEL | DONE | Developer mock scope: ordered 2-10 JPEG selection/preview/consent, all-image pins and durable child/parent progress. Final check 274/274 (11 D5), browser 26/26, integrated Studio 11/11, migration/crash supplement 2/2, smoke/staging/diff PASS. See M3_D5_CAROUSEL_IMPLEMENTATION_REPORT.md. |
+
+| D4-D5-INDEPENDENT-QA | NOT_STARTED | Reproduce final 274 tests, browser/integrated journey, scoped delegation and all-image fences, trigger ordering/migration preservation, crash uncertainty, rollout/rollback, retry fairness and realistic scheduling throughput. No live provider acceptance is inferred. |
+| D4-D5-LIVE-ACTIVATION | BLOCKED | Trusted JPEG/sRGB, H031/D3/D4/D5 security review, OAuth acceptance and explicit owner approval remain required. No deployed Cron configuration or real carousel transport. Review per-child media capability design, budgets and operational reconciliation first. |

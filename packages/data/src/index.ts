@@ -55,6 +55,7 @@ export class Store {
     return results;
   }
   async principal(org: string, operation: Operation = 'read'): Promise<Principal> {
+    if(this.#identity.execution&&this.#identity.execution.organizationId!==org)throw unavailable();
     const row = await this.#statement(`SELECT role FROM organization_memberships
       WHERE organization_id=? AND user_id=? AND ${this.#gate(operation)}`,
       [org, this.#identity.subject, org, this.#identity.subject]).first<{ role: Role }>();

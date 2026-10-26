@@ -1,10 +1,11 @@
+import {CarouselSelection} from './CarouselSelection.tsx';
 import { useLayoutEffect, useRef, useState, useEffect, type FormEvent } from 'react';
 import {AuthenticatedImage} from './AuthenticatedImage.tsx';
 import {scheduleChoices,submissionKey,type Submission} from './publishing-workflow.ts';
 import {verifiedPublishingCapability,type PublishingCapability} from './instagram-oauth.ts';
 
 type Capability=PublishingCapability;
-interface Execution {state:string;reason:string;cancelRequested:boolean;mediaId:string|null}
+interface Execution {children?:{ordinal:number;state:string}[];state:string;reason:string;cancelRequested:boolean;mediaId:string|null}
 interface DispatchEvent {operation:string;phase:string;outcome:string;created_at:number;attempt_id:string}
 
 export interface Draft {
@@ -44,8 +45,9 @@ export interface InstagramProfile {
 }
 
 export interface PhotoManifest {
-  readonly schemaVersion: 1;
-  readonly kind: 'PHOTO';
+  readonly schemaVersion: 1|2;
+  readonly kind: 'PHOTO'|'CAROUSEL';
+  readonly items?:{assetId:string;assetSha256:string}[];
   readonly organizationId: string;
   readonly draftId: string;
   readonly draftVersion: number;
@@ -58,7 +60,7 @@ export interface PhotoManifest {
   readonly caption: string;
   readonly scheduledUtc: string | null;
   readonly timeZone: string;
-  readonly consentVersion: 'photo-publish-v1';
+  readonly consentVersion: 'photo-publish-v1'|'carousel-publish-v1';
 }
 
 export interface PhotoPreviewResponse {
@@ -113,6 +115,9 @@ export function PublishingModal({
   // Form selections
   const [selectedDraftId, setSelectedDraftId] = useState(initialDraftId || drafts[0]?.id || '');
   const [selectedAssetId, setSelectedAssetId] = useState('');
+  const [contentKind,setContentKind]=useState<'PHOTO'|'CAROUSEL'>('PHOTO');
+  const [carouselIds,setCarouselIds]=useState<string[]>([]);
+  const [schedulerAvailable,setSchedulerAvailable]=useState(false);
   const [selectedConnectionId, setSelectedConnectionId] = useState(connections[0]?.id || '');
 
   // Scheduling state
@@ -153,7 +158,7 @@ export function PublishingModal({
 
   // Selected entities
   const selectedDraft = drafts.find(d => d.id === selectedDraftId);
-  const selectedAsset = mediaAssets.find(a => a.id === selectedAssetId);
+  const selectedAsset = mediaAssets.find(a => a.id === (contentKind==='CAROUSEL'?carouselIds[0]:selectedAssetId));
   const selectedConnection = connections.find(c => c.id === selectedConnectionId);
   const selectedProfile = selectedConnection ? profiles[selectedConnection.id] : undefined;
 
@@ -211,12 +216,12 @@ export function PublishingModal({
         }
 
         if (isOwner) {
-          const jobsRes = await api<{ jobs: PhotoJob[];mockExecutionAvailable?:boolean }>(
+          const jobsRes = await api<{ jobs: PhotoJob[];mockExecutionAvailable?:boolean;schedulerAvailable?:boolean }>(
             `/api/organizations/${encodeURIComponent(org)}/instagram/publishing/jobs`
           );
           if (active && jobsRes?.jobs) {
             setExistingJobs(jobsRes.jobs);
-            setMockAvailable(jobsRes.mockExecutionAvailable===true);
+            setMockAvailable(jobsRes.mockExecutionAvailable===true);setSchedulerAvailable(jobsRes.schedulerAvailable===true);
             if(submission?.jobId) setActiveJob(jobsRes.jobs.find(j=>j.id===submission.jobId)??null);
           }
         }
@@ -254,6 +259,7 @@ export function PublishingModal({
         draftId: selectedDraft.id,
         connectionId: selectedConnectionId,
         assetId: selectedAsset.id,
+        ...(contentKind==='CAROUSEL'?{assetIds:carouselIds}:{}),
         scheduledUtc: scheduleMode === 'scheduled' ? computedUtc : null,
         timeZone: userTimeZone,
         localTime: scheduleMode === 'scheduled' ? localScheduledTime : undefined
@@ -293,11 +299,12 @@ export function PublishingModal({
         draftId: preview.manifest.draftId,
         connectionId: preview.manifest.connectionId,
         assetId: preview.manifest.assetId,
+        ...(preview.manifest.kind==='CAROUSEL'?{assetIds:preview.manifest.items?.map(x=>x.assetId)}:{}),
         scheduledUtc: preview.manifest.scheduledUtc,
         timeZone: preview.manifest.timeZone,
         localTime: scheduleMode === 'scheduled' ? localScheduledTime : undefined,
         digest: preview.digest,
-        consent: 'photo-publish-v1'
+        consent: preview.manifest.consentVersion
       };
 
       let pending:Submission=submission??{digest:preview.digest,key:crypto.randomUUID(),approval:approvePayload};
@@ -407,7 +414,8 @@ export function PublishingModal({
   // Aspect ratio validator helper
   const isAspectRatioValid = selectedAsset ? selectedAsset.aspect_ratio >= 0.8 && selectedAsset.aspect_ratio <= 1.91 : false;
   const isSizeValid = selectedAsset ? selectedAsset.byte_size <= 2_000_000 : false;
-  const mediaEligibilityBlocked = selectedAsset && (!isAspectRatioValid || !isSizeValid);
+  const mediaEligibilityBlocked = Boolean(selectedAsset && (!isAspectRatioValid || !isSizeValid)) || contentKind==='CAROUSEL'&&
+    (carouselIds.length<2||carouselIds.length>10||carouselIds.some(id=>{const a=mediaAssets.find(x=>x.id===id);return !a||a.mime_type!=='image/jpeg'||a.byte_size>2_000_000||a.width!==selectedAsset?.width||a.height!==selectedAsset?.height;}));
 
   return (
     <dialog
@@ -444,7 +452,7 @@ export function PublishingModal({
             <span className="badge badge-subtle">PROTOTYPE ONLY</span>
             <span className="badge badge-warning">DISPATCH DISABLED</span>
           </div>
-          <h2 id="publishing-modal-heading">Publish & Schedule Photo</h2>
+          <h2 id="publishing-modal-heading">Publish & Schedule {contentKind==='PHOTO'?'Photo':'Carousel'}</h2>
         </div>
         <button
           type="button"
@@ -464,7 +472,7 @@ export function PublishingModal({
       {/* Warning regarding real publishing boundary */}
       <div className="notice warning" role="note">
         <div>
-          <strong>Simulation Boundary:</strong> Real Instagram publishing is disabled. Approval queues a durable job; it does not execute it. {mockAvailable?'Use Run mock step to execute the local simulation.':'Mock execution is unavailable in this environment.'} Image delivery remains private.
+          <strong>Simulation Boundary:</strong> Real Instagram publishing is disabled. Approval queues a durable job. {schedulerAvailable?'The local mock scheduler can execute it when due.':'Automatic scheduling is disabled in this environment.'} {mockAvailable?'Use Run mock step to execute the local simulation.':'Mock execution is unavailable in this environment.'} Image delivery remains private.
         </div>
       </div>
 
@@ -545,6 +553,8 @@ export function PublishingModal({
           </label>
         </div>
 
+        <label className="field-label">Post format<select aria-label="Post format" value={contentKind} disabled={busy} onChange={e=>{setContentKind(e.target.value as 'PHOTO'|'CAROUSEL');resetPreview();}}>
+          <option value="PHOTO">Single photo</option><option value="CAROUSEL">Carousel (2-10 images)</option></select></label>
         {/* Media Asset Picker */}
         {onManageConnection&&<button type="button" className="outline-button" disabled={busy} onClick={onManageConnection}>Manage Instagram permission</button>}
         <div className="field-label">
@@ -555,6 +565,8 @@ export function PublishingModal({
             <div className="notice warning">
               No ready images found in Media Library. Upload a JPEG photo in the Media tab first.
             </div>
+          ) : contentKind==='CAROUSEL' ? (
+            <CarouselSelection assets={mediaAssets} ids={carouselIds} onChange={ids=>{setCarouselIds(ids);resetPreview();}} disabled={busy} org={org} api={api}/>
           ) : (
             <div className="publishing-asset-selector">
               <select
@@ -721,6 +733,9 @@ export function PublishingModal({
             </div>
           </div>
 
+          {preview.manifest.kind==='CAROUSEL'&&<ol className="carousel-sequence" aria-label="Approved carousel sequence">{preview.manifest.items?.map((item,index)=><li key={item.assetId}>
+            <AuthenticatedImage api={api} path={`/api/organizations/${encodeURIComponent(org)}/media/${encodeURIComponent(item.assetId)}/file`} alt={`Approved image ${index+1}`}/>
+            <div><strong>Image {index+1}</strong><code>{item.assetSha256}</code></div></li>)}</ol>}
           {/* Complete Caption Preview */}
           <div className="caption-display-card">
             <h4>Exact Post Caption</h4>
@@ -751,7 +766,7 @@ export function PublishingModal({
                     disabled={busy || isDraftStale}
                   />
                   <span>
-                    I consent to publish this exact manifest under <code>photo-publish-v1</code> policy.
+                    I consent to publish this exact manifest under <code>{preview.manifest.consentVersion}</code> policy.
                   </span>
                 </label>
 
@@ -808,6 +823,7 @@ export function PublishingModal({
               <button type="button" disabled={busy} onClick={()=>void inspectJob(activeJob.id,true)}>Run mock step</button>
               <p>Container checks may require a one-minute wait. Scheduled jobs wait until their due time.</p>
               {execution && <p role="status">Mock outcome: {execution.state} ({execution.reason}){execution.cancelRequested?' — cancellation requested':''}</p>}
+              {execution?.children&&<ol aria-label="Carousel processing progress">{execution.children.map(child=><li key={child.ordinal}>Image {child.ordinal+1}: {child.state}</li>)}</ol>}
               <ol aria-label="Publishing execution history">{history.map((h,i)=><li key={h.attempt_id+':'+i}>{h.operation}: {h.phase} — {h.outcome}</li>)}</ol>
             </div>}
             {(activeJob.state === 'queued' || activeJob.state === 'scheduled') && (

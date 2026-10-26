@@ -1,5 +1,5 @@
 import {CredentialCipher} from '@aiwebc/security';
-import {MetaInstagramAdapter,MetaInstagramPhotoAdapter} from '@aiwebc/integrations';
+import {MetaInstagramAdapter,MetaInstagramPhotoAdapter,type PhotoProvider} from '@aiwebc/integrations';
 import type {InstagramSetup} from './instagram-config.ts';
 export interface LocalStudioEnv {
   APP_ENV?:string;LOCAL_STUDIO_MOCK?:string;LOCAL_STUDIO_KEY?:string;LOCAL_STUDIO_NOW?:string;
@@ -23,6 +23,17 @@ const syntheticTransport:typeof fetch=async(input,init)=>{
   throw new Error('Synthetic operation unavailable');
 };
 export const localPhotoProvider=()=>new MetaInstagramPhotoAdapter({kind:'mock',fetch:syntheticTransport});
+/** D5 has no live wire transport. Its child/parent contract mirrors Meta but all outcomes are synthetic. */
+export function localPublishingProvider():PhotoProvider {
+  const photo=localPhotoProvider();
+  return {mode:'mock',quota:c=>photo.quota(c),createPhoto:(c,i)=>photo.createPhoto(c,i),container:(c,id)=>photo.container(c,id),
+    publish:(c,id)=>photo.publish(c,id),verifyMedia:(c,id)=>photo.verifyMedia(c,id),carousel:{
+      async createChild(_c,input){return {kind:'success',value:{containerId:String(input.ordinal+1)+BigInt('0x'+input.assetHash.slice(0,12)).toString()}};},
+      async createParent(_c,input){if(input.children.length<2||input.children.length>10||new Set(input.children).size!==input.children.length)return {kind:'rejected',reason:'invalid_request',retryAfter:60000};
+        return {kind:'success',value:{containerId:'5555'}};},
+      async verify(c,id){return id==='4444'?{kind:'success',value:{mediaId:id,accountId:c.accountId}}:{kind:'unknown',reason:'response'};}
+    }};
+}
 export async function localStudioSetup(env:LocalStudioEnv,url:URL):Promise<InstagramSetup> {
   if(!localStudioEnabled(env,url))return {status:'disabled'};
   if(!env.LOCAL_STUDIO_KEY||!/^[a-f0-9]{64}$/.test(env.LOCAL_STUDIO_KEY))return {status:'misconfigured'};

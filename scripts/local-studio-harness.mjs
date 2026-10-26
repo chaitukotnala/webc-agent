@@ -20,7 +20,7 @@ export async function localStudioHarness({fakeClock=false}={}) {
   const options={modules:true,compatibilityDate:'2026-10-22',host:'127.0.0.1',port:0,
     d1Databases:{DB:'local-studio'},d1Persist:resolve(dir,'d1'),r2Buckets:{MEDIA_BUCKET:'synthetic-media'},r2Persist:resolve(dir,'r2'),
     outboundService:()=>{outbound++;throw new Error('External network prohibited in local Studio');},
-    bindings:{APP_ENV:'local',LOCAL_STUDIO_MOCK:'true',LOCAL_STUDIO_KEY:secret.toString('hex'),
+    bindings:{APP_ENV:'local',LOCAL_STUDIO_MOCK:'true',PUBLISHING_SCHEDULER_MOCK:'true',LOCAL_STUDIO_KEY:secret.toString('hex'),
       CLERK_JWT_KEY:keys.publicKey,CLERK_ISSUER:issuer,CLERK_AUDIENCE:'http://127.0.0.1:8788',MEDIA_STORAGE_MODE:'r2'}};
   const mf=new Miniflare(convertV4MiniflareOptions({...options,script:'export default {}'}));
   try {
@@ -39,13 +39,13 @@ export async function localStudioHarness({fakeClock=false}={}) {
       VALUES(?,?,?,'verified',?,'BUSINESS','2222','1111',1,?,?,?,?,?,?)`).bind(org,connectionId,owner.subject,JSON.stringify(['instagram_business_basic','instagram_business_content_publish']),await cipher.seal(org,connectionId,'synthetic-publish',INSTAGRAM_PUBLISHING_CIPHER_PURPOSE),expires,now,now,now,now).run();
     const shim=resolve(dir,'worker.js');
     await writeFile(shim,`import worker from ${JSON.stringify(relative(dir,resolve('dist/worker/index.js')).replaceAll('\\','/'))};
-      export default {fetch(request,env){const u=new URL(request.url);u.host='127.0.0.1:8788';const r=new Request(u,request);r.headers.set('host',u.host);return worker.fetch(r,env);}};`);
+      export default {scheduled(controller,env){return worker.scheduled(controller,env);},fetch(request,env){const u=new URL(request.url);u.host='127.0.0.1:8788';const r=new Request(u,request);r.headers.set('host',u.host);return worker.fetch(r,env);}};`);
     const modules=[{type:'ESModule',path:shim},{type:'ESModule',path:resolve('dist/worker/index.js')}];
     let base,instance=0;
     const start=async()=>{await mf.setOptions(convertV4MiniflareOptions({...options,bindings:{...options.bindings,LOCAL_STUDIO_INSTANCE:String(++instance),...(fakeClock?{LOCAL_STUDIO_NOW:String(now)}:{})},modules}));base=(await mf.ready).origin;db=await mf.getD1Database('DB');};
     await start();
     return {mf,get db(){return db;},org,otherOrg,connectionId,owner,admin,other,token,get base(){return base;},get now(){return now;},
-      outbound:()=>outbound,advance:async(ms)=>{fakeClock=true;now+=ms;await start();},restart:start,dispose:()=>mf.dispose()};
+      tick:async()=>{const worker=await mf.getWorker();await worker.scheduled({scheduledTime:now,cron:'* * * * *'});},outbound:()=>outbound,advance:async(ms)=>{fakeClock=true;now+=ms;await start();},restart:start,dispose:()=>mf.dispose()};
   }catch(e){await mf.dispose();throw e;}
 }
 

@@ -7,7 +7,7 @@ import { handleMedia } from './media-routes.ts';
 import { mediaStorageConfig, type MediaEnv } from './media-config.ts';
 import type { D1Database } from '@cloudflare/workers-types';
 import type { InstagramSetup } from './instagram-config.ts';
-import {localStudioEnabled,localPhotoProvider,type LocalStudioEnv} from './local-studio.ts';
+import {localStudioEnabled,localPublishingProvider,type LocalStudioEnv} from './local-studio.ts';
 import {MockPhotoDispatcher} from './photo-dispatcher.ts';
 import {
   completeInstagramConnection, startInstagramConnection,
@@ -18,7 +18,7 @@ import {
   getInstagramPublishingCapability
 } from './instagram-routes.ts';
 
-export interface ApiEnv extends MediaEnv, LocalStudioEnv { DB?: D1Database }
+export interface ApiEnv extends MediaEnv, LocalStudioEnv { DB?: D1Database;PUBLISHING_SCHEDULER_MOCK?:string }
 export interface ApiOptions {
   instagram?: InstagramSetup;
   mediaStorage?: MediaStorageAdapter;
@@ -117,7 +117,7 @@ export async function handleApiRequest(
         return json({error:'Photo recovery schema unavailable'},503);
       const photo=new PhotoPublishingStore(db,identity,new MediaStore(db,identity,storage.storage,options.now),options.instagram.runtime.cipher,options.now);
       const synthetic=localStudioEnabled(env,url);
-      const dispatcher=()=>new MockPhotoDispatcher({mode:'mock',db,identity,photo,provider:localPhotoProvider(),...(options.now?{now:options.now}:{})});
+      const dispatcher=()=>new MockPhotoDispatcher({mode:'mock',db,identity,photo,provider:localPublishingProvider(),...(options.now?{now:options.now}:{})});
       const action=path[5];
       if(path.length===8 && action==='jobs' && ['execution','history','step'].includes(path[7]!)) {
         if(!synthetic)return json({error:'Local synthetic dispatch unavailable'},403);
@@ -127,14 +127,14 @@ export async function handleApiRequest(
         if(method==='POST'&&path[7]==='step'&&Object.keys(await body(request)).length===0)return json({execution:await d.step(organizationId,path[6]!)});
         throw new HttpError(405,'Method not allowed');
       }
-      if(path.length===6 && action==='jobs' && method==='GET') return json({jobs:await photo.jobs(organizationId),dispatchEnabled:false,mockExecutionAvailable:synthetic});
+      if(path.length===6 && action==='jobs' && method==='GET') return json({jobs:await photo.jobs(organizationId),dispatchEnabled:false,mockExecutionAvailable:synthetic,schedulerAvailable:synthetic&&env.PUBLISHING_SCHEDULER_MOCK==='true'});
       if(path.length===7 && action==='jobs' && method==='GET') return json({job:await photo.job(organizationId,path[6]!),dispatchEnabled:false});
       if(method!=='POST') throw new HttpError(405,'Method not allowed');
       const input=await body(request);
       if(path.length===7 && action==='approvals' && path[6]==='recover' && Object.keys(input).length===0)
         return json(await photo.expireApprovals(organizationId));
       if(path.length===6 && (action==='previews'||action==='approvals')) {
-        const allowed=['draftId','connectionId','assetId','scheduledUtc','timeZone','localTime',...(action==='approvals'?['digest','consent']:[])];
+        const allowed=['draftId','connectionId','assetId','assetIds','scheduledUtc','timeZone','localTime',...(action==='approvals'?['digest','consent']:[])];
         if(Object.keys(input).some(key=>!allowed.includes(key))) throw new HttpError(400,'Invalid photo request');
         const selection=input as unknown as PhotoInput;
         if(action==='previews') return json(await photo.preview(organizationId,selection));

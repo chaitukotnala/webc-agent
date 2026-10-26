@@ -1,6 +1,9 @@
 import { verifyToken } from '@clerk/backend';
 
-export interface Identity { readonly subject: string; readonly tokenId: string }
+export interface Identity { readonly subject: string; readonly tokenId: string;
+  /** Internal persisted job delegation. Never produced by browser authentication. */
+  readonly execution?:{readonly kind:'scheduled';readonly organizationId:string;readonly jobId:string;readonly runId:string};
+}
 const clockSkewSeconds = 5;
 export interface AuthConfig {
   CLERK_JWT_KEY?: string;

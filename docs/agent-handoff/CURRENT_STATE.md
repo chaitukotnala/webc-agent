@@ -1,3 +1,17 @@
+# Current state - D4/D5 developer verification complete
+
+Date: 2026-10-26 (Asia/Calcutta). Developer: Codex. Branch m3-ai-content-studio; baseline and unchanged HEAD 6cb7fe5525673c900d0ca54b4a991abac159e2ea. H031 b2f22a9, D2 c3449c8 and D3 6cb7fe5 verified. Owner .gitignore and .vscode/settings.json preserved. No commit/push/merge or cloud/provider mutation.
+
+D4: bounded, local-only Worker scheduled handler uses existing due times, leases, dispatcher and persisted owner/job service delegation; interactive actions are denied under delegation. D5: 2-10 ordered JPEG selection/reorder/remove/preview, version-2 exact manifest and consent, all-image pins, durable child/parent simulation and restart-safe uncertainty. Migrations 0018-0019 preserve populated historical 0017 data and immutable records. No deployed Cron, real transport or public R2 activation.
+
+Final checks: npm run check **274/274 PASS**, zero failures/skips/cancellations, 273.89s; boundaries, typecheck and Worker/Vite builds PASS. D4 focused 4/4, initial D5 focused 10/10, supplemental populated migration/child-result crash tests 2/2 PASS; final full includes all 11 D5 tests. Browser **26/26**, expanded standard integrated Studio **11/11**, smoke, staging dry-run and diff PASS. Integrated journey verifies future due time, actual local scheduled handler, one mock publication and persisted restart. Zero provider outbound activity. Initial full passed 273/273 before the extra crash test and final delegation hardening. Initial integrated failures (mobile overflow, selector ambiguity, premature enqueue assertion) were corrected, with assertions preserved. Evidence: work/d4-d5/.
+
+Reports: [D4 scheduler](../M3_D4_SCHEDULER_IMPLEMENTATION_REPORT.md) and [D5 carousel](../M3_D5_CAROUSEL_IMPLEMENTATION_REPORT.md). Changed files are enumerated there: scheduler/Worker entry, scoped identity/data proof, carousel manifest/dispatcher/mock provider, Studio controls/styles, local harness/tests, 0018-0019 and all handoffs. Previous migrations, credential code/values, owner/private configuration and dependencies preserved.
+
+**GO for independent D4/D5 QA; NO-GO for live activation.** Next D4-D5-INDEPENDENT-QA reviews service scope, every-image atomic references, migration/old-worker compatibility, child progress crash boundaries and UI. H031 trusted JPEG/sRGB, H031/D3 independent security and live OAuth acceptance remain blocked. Before live scheduling, also review fairness under repeated pre-claim failures, batch/cadence throughput, operational recovery/retention and owner-approved budgets. No unrelated feature or deployment begins automatically. Historical checkpoints follow.
+
+---
+
 # Current state ? D3 Meta photo transport, developer verification complete
 
 Date: 2026-10-26 (Asia/Calcutta). Developer: Codex. Branch `m3-ai-content-studio`; HEAD `c3449c83e64bd5a1cb04bf695b67d846d02c54da`, unchanged. Owner .gitignore and .vscode/settings.json changes preserved. Owner's D3 attachment authorizes local implementation only.
