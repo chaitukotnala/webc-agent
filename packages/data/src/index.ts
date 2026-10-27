@@ -203,7 +203,7 @@ export { PhotoPublishingStore, photoDigest, photoSchedule, type PhotoInput, type
 export { MediaStore, MemoryMediaStorageAdapter, sharedMediaStorage, type MediaAssetRecord,
   type MediaUploadIntent, type MediaStorageAdapter } from './media-store.ts';
 export { type MediaLimits } from './media-store.ts';
-export { MediaIntegrityError, verifyMediaBytes, type DurableMediaStorage,
-  type ObjectIdentity, type ObjectReceipt, type CreateOutcome } from './media-storage.ts';
+export { MediaIntegrityError, verifyMediaBytes, storedObjectContentType, type DurableMediaStorage,
+  type ObjectIdentity, type ObjectReceipt, type CreateOutcome, type StoredMediaContentType } from './media-storage.ts';
 export { R2MediaStorageAdapter } from './r2-media-storage.ts';
 export { ContentGenerationStore, type QuotaStatus } from './content-generation-store.ts';

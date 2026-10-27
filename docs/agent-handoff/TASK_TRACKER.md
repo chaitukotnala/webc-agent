@@ -1,3 +1,7 @@
+## M3-FINAL-FIVE — 2026-10-27
+
+Local checkpoint DONE; live completion BLOCKED. H1 review complete; real processing PoC 11/11 and Chromium 6/6; H3 route/fixed private adapter 4/4; full 345/345, UI 26/26, Studio 13/13, smoke/staging/diff PASS. See M3_FINAL_FIVE_EXECUTIVE_REPORT.md. M3-FINAL-PROCESSOR-ACCEPTANCE BLOCKED: accepted isolated runtime/provenance and raw-source/new-asset evidence orchestration. M3-FINAL-INDEPENDENT-QA NOT_STARTED: separate reviewer for new code. M3-FINAL-EXTERNAL-ACCEPTANCE BLOCKED: owner approval, current Meta docs and retrieval/post acceptance. No deployment/commit/remote mutation/activation.
+
 ## STAGING-CLERK-REPAIR — 2026-10-27
 
 IN_PROGRESS: confirmed deployed synthetic Clerk key. Isolate synthetic build output, validate owner key against issuer, prepare corrected assets and run checks. Earlier explicit no-Worker-deployment instruction remains in force; deployment approval is required after preparation. Preserve owner configuration and existing OAuth settings.
@@ -381,4 +385,12 @@ Architecture decision: docs/M3_HARDENING_ARCHITECTURE.md. Actual HEAD/upstream f
 | ID | Status | Acceptance / evidence |
 |---|---|---|
 | STAGING-UPLOAD-READINESS | DONE (developer) | Root cause confirmed (absent `MEDIA_UPLOADS_ENABLED` plus unconditional build prohibition). Fixed staging quota leak for expired unconsumed intents; video uploader hidden unless server advertises it; owner-only build gate. Focused 34/34, `npm run check` 337/337, UI 26/26, Studio 13/13, smoke, staging dry-run and diff check PASS. Report: docs/M3_STAGING_PRIVATE_UPLOAD_READINESS.md |
-| STAGING-UPLOAD-ACTIVATION | BLOCKED (owner) | Owner adds `MEDIA_UPLOADS_ENABLED="true"` to the ignored owner config, confirms bucket privacy and remote media schema, runs owner-config prepare, and separately approves deployment, then performs report Section 8. No egress, publishing, video or Cron. |
+| STAGING-UPLOAD-ACTIVATION | DONE (owner-reported) | Owner committed `4e613c1`, enabled `MEDIA_UPLOADS_ENABLED` in owner config, deployed, and reports private JPEG upload works in staging. Not independently verified by the agent. No egress, publishing, video or Cron. |
+
+## H1 trusted JPEG readiness (2026-10-27)
+
+| ID | Status | Acceptance / evidence |
+|---|---|---|
+| H1-R2-CONTENT-TYPE | DONE (developer) | New uploads store allowlisted server-derived `image/jpeg`/`video/mp4`; hostile or absent types fall back to octet-stream; existing objects and idempotent retries unchanged. Miniflare R2 tests in tests/h1-trusted-jpeg.test.ts. |
+| H1-STRIP-HARDENING | DONE (developer); independent QA pending | Reproduced metadata surviving between progressive scans/appended data/JFIF thumbnail; whole-stream allowlist stripping, fail-closed markers, 400 on rejection. `npm run check` 341/341, UI 26/26, Studio 13/13, smoke, staging dry-run, diff check PASS. Report: docs/M3_H1_TRUSTED_JPEG_READINESS.md |
+| H1-TRUSTED-PROCESSOR | BLOCKED (owner decision) | Needs owner-approved architecture (isolated pinned decoder via service binding and/or Images binding + independent verifier), dependency provenance/licence review, plan/billing. Acceptance: real decode, sRGB and orientation evidence under `jpeg-srgb-private-v1`, independent QA. |

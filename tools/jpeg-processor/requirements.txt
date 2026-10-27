@@ -1,0 +1,2 @@
+# Local proof of concept only. Deployment requires platform wheel hashes and image digest review.
+Pillow==12.3.0

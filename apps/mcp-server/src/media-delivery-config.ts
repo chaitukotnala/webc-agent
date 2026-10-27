@@ -5,6 +5,7 @@ import {MediaCapabilitySigner,type MediaSigningKey} from '../../../packages/secu
 import {MediaDeliveryService} from './media-delivery.ts';
 import {trustedJpegVerifier,type TrustedJpegVerifier} from './trusted-media.ts';
 import {stagingConfig,type StagingEnv} from './staging.ts';
+import type {MediaVerificationService} from './media-verification.ts';
 
 export interface MediaDeliveryEnv extends StagingEnv {
   DB?:D1Database;MEDIA_BUCKET?:R2Bucket;MEDIA_STORAGE_MODE?:string;
@@ -19,13 +20,13 @@ function keyBytes(value:unknown):Uint8Array {
   return Uint8Array.from(atob(value),c=>c.charCodeAt(0));
 }
 /** No credential or signing-key fallback. Verifier injection is server composition, never an environment string. */
-export async function loadMediaDelivery(env:MediaDeliveryEnv,url:URL,verifier:TrustedJpegVerifier|null=trustedJpegVerifier):Promise<MediaDeliveryService|null> {
+export async function loadMediaDelivery(env:MediaDeliveryEnv,url:URL,verifier:TrustedJpegVerifier|null=trustedJpegVerifier,verification?:MediaVerificationService):Promise<MediaDeliveryService|null> {
   try {
-    if(env.INSTAGRAM_MEDIA_EGRESS_ENABLED!=='true'||!env.DB||!env.MEDIA_BUCKET||env.MEDIA_STORAGE_MODE!=='r2'||!verifier)return null;
+    if(env.INSTAGRAM_MEDIA_EGRESS_ENABLED!=='true'||!env.DB||!env.MEDIA_BUCKET||env.MEDIA_STORAGE_MODE!=='r2'||(!verifier&&!verification))return null;
     const staging=stagingConfig(env);
     const local=['local','test'].includes(env.APP_ENV??'')&&['http://127.0.0.1:8788','http://localhost:8788'].includes(url.origin);
     if(!local&&env.INSTAGRAM_PUBLISHING_ENABLED!=='true')return null;
-    if(!staging&&!local||staging&&staging.origin!==url.origin||!local&&verifier.assurance!=='trusted')return null;
+    if(!staging&&!local||staging&&staging.origin!==url.origin||!local&&!verification&&verifier?.assurance!=='trusted')return null;
     const serialized=env.MEDIA_EGRESS_KEYS;
     if(!serialized||serialized.length>2048||!env.MEDIA_EGRESS_ACTIVE_KID)return null;
     const values:unknown=JSON.parse(serialized);
@@ -42,6 +43,7 @@ export async function loadMediaDelivery(env:MediaDeliveryEnv,url:URL,verifier:Tr
     const cipher=await CredentialCipher.create(keyBytes(env.INSTAGRAM_CREDENTIAL_KEY),env.INSTAGRAM_CREDENTIAL_KEY_ID??'');
     return new MediaDeliveryService({db:env.DB,storage:new R2MediaStorageAdapter(env.MEDIA_BUCKET),cipher,signer,verifier,
       origin:staging?.origin??url.origin,enabled:()=>env.INSTAGRAM_MEDIA_EGRESS_ENABLED==='true',ttlSeconds:Number(ttl),
+      ...(verification?{verification,publishingEnabled:()=>env.INSTAGRAM_PUBLISHING_ENABLED==='true'}:{}),
       ...(local?{synthetic:true}:{}),...(staging?{allowedActors:staging.allowedUsers}:{})});
   } catch {return null;}
 }

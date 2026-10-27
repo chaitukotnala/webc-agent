@@ -119,13 +119,13 @@ export class MediaStore {
     if (!intent) throw new HttpError(409, 'Upload intent unavailable');
     if(intent.expected_mime==='video/mp4')await this.#videoReady();
     if (rawBytes.length > MAX_UPLOAD_BYTES || rawBytes.length > intent.max_bytes) throw new HttpError(400, 'Upload exceeds byte limit');
-    let validation; let video:VideoMetadata|undefined;
-    try { if(intent.expected_mime==='video/mp4'){video=inspectPrivateMp4(rawBytes);validation={width:video.width,height:video.height,aspectRatio:video.width/video.height};}else validation = validateJpeg(rawBytes); }
+    let validation; let video:VideoMetadata|undefined; let bytes:Uint8Array;
+    try { if(intent.expected_mime==='video/mp4'){video=inspectPrivateMp4(rawBytes);validation={width:video.width,height:video.height,aspectRatio:video.width/video.height};bytes=rawBytes;}
+      else { validation = validateJpeg(rawBytes); bytes = stripJpegMetadata(rawBytes); } }
     catch (error) {
       if (error instanceof MediaValidationError) throw new HttpError(400, error.message);
       throw error;
     }
-    const bytes = video ? rawBytes : stripJpegMetadata(rawBytes);
     const hash = await computeMediaHash(bytes);
     const cleanName = filename.trim().slice(0,100).replace(/[^a-zA-Z0-9._-]/g,'_') || 'image.jpg';
     const fingerprint = await computeMediaHash(new TextEncoder().encode(JSON.stringify([hash,bytes.length,cleanName])));
@@ -163,7 +163,7 @@ export class MediaStore {
     const token = await this.#claim(org, op, 'write');
     if (!token) throw new HttpError(409, 'Upload is already processing or retry budget exhausted');
     try {
-      const outcome = await this.#storage.createOnce(object(op), bytes);
+      const outcome = await this.#storage.createOnce(object(op), bytes, video ? 'video/mp4' : 'image/jpeg');
       if (outcome.kind === 'conflict') {
         await this.#recordFailure(org,op,token,'corrupt','integrity'); throw pending();
       }

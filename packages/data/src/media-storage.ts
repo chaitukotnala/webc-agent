@@ -4,11 +4,17 @@ export interface ObjectIdentity { key: string; sha256: string; bytes: number }
 export interface ObjectReceipt extends ObjectIdentity { etag: string }
 export type CreateOutcome = { kind: 'created' | 'already_matching'; receipt: ObjectReceipt }
   | { kind: 'conflict' | 'unknown' };
+/** Only server-validated media types may be recorded as object metadata. */
+export type StoredMediaContentType = 'image/jpeg' | 'video/mp4';
+export const FALLBACK_OBJECT_CONTENT_TYPE = 'application/octet-stream';
+export function storedObjectContentType(value: unknown): StoredMediaContentType | typeof FALLBACK_OBJECT_CONTENT_TYPE {
+  return value === 'image/jpeg' || value === 'video/mp4' ? value : FALLBACK_OBJECT_CONTENT_TYPE;
+}
 /** No authorization here: only the tenant-authorized MediaStore may select keys. */
 export interface DurableMediaStorage {
   readonly kind: 'memory' | 'r2';
   readonly isDurable: boolean;
-  createOnce(object: ObjectIdentity, bytes: Uint8Array): Promise<CreateOutcome>;
+  createOnce(object: ObjectIdentity, bytes: Uint8Array, contentType?: StoredMediaContentType): Promise<CreateOutcome>;
   stat(key: string): Promise<ObjectReceipt | null>;
   readVerified(object: ObjectIdentity): Promise<Uint8Array | null>;
   remove(key: string): Promise<void>;

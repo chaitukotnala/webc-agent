@@ -425,89 +425,82 @@ export function calculateInstagramTransformation(
   };
 }
 
+/** Frame and table segments that a privacy-safe derivative may retain (SOF0, SOF2, DHT, DQT, DRI). */
+const RETAINED_TABLE_MARKERS = new Set([0xc0, 0xc2, 0xc4, 0xdb, 0xdd]);
+const MAX_JPEG_SEGMENTS = 4096;
+
+function isCanonicalJfif(bytes: Uint8Array, at: number, length: number): boolean {
+  return length === 16 && bytes[at + 2] === 0x4a && bytes[at + 3] === 0x46 && bytes[at + 4] === 0x49 &&
+    bytes[at + 5] === 0x46 && bytes[at + 6] === 0x00 && bytes[at + 14] === 0 && bytes[at + 15] === 0;
+}
+
 /**
- * Strips EXIF (APP1 0xE1), extended metadata (APP2-APP15), and comment (COM 0xFE) segments
- * from a validated JPEG buffer, producing a clean, privacy-preserving publish derivative.
- * JFIF (APP0 0xE0), DQT, DHT, SOF, SOS, and scan data are strictly preserved.
+ * Rebuilds a JPEG from an allowlist of segments across the whole marker stream, including between
+ * progressive scans. Drops APP1–APP15 (EXIF/GPS, XMP, ICC), COM, non-canonical APP0 (thumbnails)
+ * and all bytes after the first EOI. Unknown or unsupported markers fail closed.
+ * Structural only: no entropy decoding, orientation application or colour conversion.
  */
 export function stripJpegMetadata(bytes: Uint8Array): Uint8Array {
   if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) {
     throw new MediaValidationError('INVALID_SIGNATURE', 'Not a valid JPEG');
   }
+  if (bytes.length > MAX_UPLOAD_BYTES) {
+    throw new MediaValidationError('OVERSIZED', 'Image exceeds 2 MB limit');
+  }
 
   const chunks: Uint8Array[] = [new Uint8Array([0xff, 0xd8])];
   let offset = 2;
-  let scanDataStart = -1;
+  let segments = 0;
+  let scans = 0;
 
-  while (offset < bytes.length) {
-    if (bytes[offset] !== 0xff) {
-      offset++;
-      continue;
-    }
-
-    while (offset < bytes.length && bytes[offset] === 0xff) {
-      offset++;
-    }
-
-    if (offset >= bytes.length) break;
+  for (;;) {
+    if (offset >= bytes.length) throw new MediaValidationError('MISSING_EOI', 'JPEG ended before EOI marker');
+    if (bytes[offset] !== 0xff) throw new MediaValidationError('MALFORMED_JPEG', 'Unexpected data between JPEG segments');
+    while (offset < bytes.length && bytes[offset] === 0xff) offset++;
+    if (offset >= bytes.length) throw new MediaValidationError('MISSING_EOI', 'JPEG ended before EOI marker');
 
     const marker = bytes[offset]!;
     offset++;
 
-    if (marker === 0xda) {
-      // SOS (Start of Scan) marker reached
-      if (offset + 1 >= bytes.length) {
-        throw new MediaValidationError('MALFORMED_JPEG', 'Truncated SOS marker');
-      }
-      const sosLength = (bytes[offset]! << 8) | bytes[offset + 1]!;
-      const sosHeaderEnd = offset + sosLength;
-      chunks.push(new Uint8Array([0xff, 0xda]));
-      chunks.push(bytes.subarray(offset, sosHeaderEnd));
-      scanDataStart = sosHeaderEnd;
-      break;
-    }
-
     if (marker === 0xd9) {
+      if (scans === 0) throw new MediaValidationError('MALFORMED_JPEG', 'JPEG contains no image scan');
       chunks.push(new Uint8Array([0xff, 0xd9]));
       break;
     }
-
-    if (marker === 0x00 || (marker >= 0xd0 && marker <= 0xd7)) {
-      continue;
-    }
-
-    if (offset + 1 >= bytes.length) {
-      throw new MediaValidationError('MALFORMED_JPEG', 'Truncated marker segment');
-    }
+    if (++segments > MAX_JPEG_SEGMENTS) throw new MediaValidationError('MALFORMED_JPEG', 'Too many JPEG segments');
+    if (offset + 1 >= bytes.length) throw new MediaValidationError('MALFORMED_JPEG', 'Truncated marker segment');
     const length = (bytes[offset]! << 8) | bytes[offset + 1]!;
     if (length < 2 || offset + length > bytes.length) {
       throw new MediaValidationError('MALFORMED_JPEG', 'Invalid segment length');
     }
 
-    const isExif = marker === 0xe1;
-    const isOtherApp = marker >= 0xe2 && marker <= 0xef;
-    const isComment = marker === 0xfe;
-
-    if (!isExif && !isOtherApp && !isComment) {
+    const isMetadata = (marker >= 0xe0 && marker <= 0xef) || marker === 0xfe;
+    const keep = RETAINED_TABLE_MARKERS.has(marker) || marker === 0xda ||
+      (marker === 0xe0 && isCanonicalJfif(bytes, offset, length));
+    if (!keep && !isMetadata) {
+      throw new MediaValidationError('UNSUPPORTED_ENCODING', `Unsupported JPEG marker 0x${marker.toString(16).toUpperCase()}`);
+    }
+    if (keep) {
       chunks.push(new Uint8Array([0xff, marker]));
       chunks.push(bytes.subarray(offset, offset + length));
     }
-
     offset += length;
-  }
 
-  if (scanDataStart !== -1) {
-    let eoiIndex = -1;
-    for (let i = bytes.length - 2; i >= scanDataStart; i--) {
-      if (bytes[i] === 0xff && bytes[i + 1] === 0xd9) {
-        eoiIndex = i;
-        break;
+    if (marker === 0xda) {
+      scans++;
+      // Entropy-coded data ends at the first marker other than byte stuffing (FF00) or RSTn.
+      const scanStart = offset;
+      for (;;) {
+        if (offset + 1 >= bytes.length) throw new MediaValidationError('MISSING_EOI', 'Scan data missing terminal EOI marker');
+        if (bytes[offset] === 0xff) {
+          const next = bytes[offset + 1]!;
+          if (next === 0x00 || (next >= 0xd0 && next <= 0xd7)) { offset += 2; continue; }
+          if (next !== 0xff) break;
+        }
+        offset++;
       }
+      chunks.push(bytes.subarray(scanStart, offset));
     }
-    if (eoiIndex === -1) {
-      throw new MediaValidationError('MISSING_EOI', 'Scan data missing terminal EOI marker');
-    }
-    chunks.push(bytes.subarray(scanDataStart, eoiIndex + 2));
   }
 
   let totalSize = 0;

@@ -1,7 +1,8 @@
 import type { R2Bucket, R2Object } from '@cloudflare/workers-types';
 import { MAX_UPLOAD_BYTES } from '@aiwebc/security';
-import { MediaIntegrityError, matchesObject, verifyMediaBytes,
-  type DurableMediaStorage, type ObjectIdentity, type ObjectReceipt, type CreateOutcome } from './media-storage.ts';
+import { MediaIntegrityError, matchesObject, verifyMediaBytes, storedObjectContentType,
+  type DurableMediaStorage, type ObjectIdentity, type ObjectReceipt, type CreateOutcome,
+  type StoredMediaContentType } from './media-storage.ts';
 
 function receipt(object: R2Object): ObjectReceipt {
   const checksum = object.checksums.sha256;
@@ -29,15 +30,15 @@ export class R2MediaStorageAdapter implements DurableMediaStorage {
       })]);
     } finally { if (timer) clearTimeout(timer); }
   }
-  async createOnce(object: ObjectIdentity, bytes: Uint8Array): Promise<CreateOutcome> {
+  async createOnce(object: ObjectIdentity, bytes: Uint8Array, contentType?: StoredMediaContentType): Promise<CreateOutcome> {
     const copy = bytes.slice();
     await verifyMediaBytes(object, copy);
     try {
       const result = await this.#bounded(this.#bucket.put(object.key, copy, {
         onlyIf: { etagDoesNotMatch: '*' }, sha256: object.sha256,
         customMetadata: { sha256: object.sha256 },
-        // Object storage is content-neutral; only the authenticated asset route assigns a media MIME.
-        httpMetadata: { contentType: 'application/octet-stream', cacheControl: 'private, no-store' }
+        // Metadata only; the bucket stays private and the authenticated route still sets response headers.
+        httpMetadata: { contentType: storedObjectContentType(contentType), cacheControl: 'private, no-store' }
       }));
       const stored = result ? receipt(result) : await this.stat(object.key);
       if (!stored) return { kind: 'unknown' };

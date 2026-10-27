@@ -8,7 +8,7 @@ import {fixture,structuralJpeg} from './media-fixtures.ts';
 const origin='http://127.0.0.1:8788';
 const secret=()=>crypto.getRandomValues(new Uint8Array(32));
 const b64=(bytes:Uint8Array)=>Buffer.from(bytes).toString('base64');
-export async function metaFixture(through='9999') {
+export async function metaFixture(through='9999',bytes:Uint8Array=structuralJpeg()) {
   const c=await fixture(through);
   try {
     c.advance(Date.now()-c.clock());
@@ -22,7 +22,7 @@ export async function metaFixture(through='9999') {
       VALUES(?,?,?,'verified',?,'BUSINESS','2222','1111',1,?,?,1,1,1,1)`).bind(c.org,connection,c.owner.subject,
       JSON.stringify(['instagram_business_basic','instagram_business_content_publish']),await cipher.seal(c.org,connection,'synthetic-publish',INSTAGRAM_PUBLISHING_CIPHER_PURPOSE),c.clock()+86400000).run();
     const storage=new R2MediaStorageAdapter(c.bucket),media=new MediaStore(c.db,c.owner,storage,c.clock);
-    const intent=await media.createIntent(c.org),bytes=structuralJpeg(),asset=await media.finalizeUpload(c.org,intent.id,'synthetic.jpg',bytes);
+    const intent=await media.createIntent(c.org),asset=await media.finalizeUpload(c.org,intent.id,'synthetic.jpg',bytes);
     const draft=await c.base.createDraft(c.org,{title:'Delivery fixture',body:'Synthetic caption'});
     const photo=new PhotoPublishingStore(c.db,c.owner,media,cipher,c.clock);
     const input={draftId:draft.id,connectionId:connection,assetId:asset.id,scheduledUtc:null,timeZone:'UTC'};

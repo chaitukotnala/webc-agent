@@ -1,4 +1,27 @@
-﻿# Current state — Staging private photo upload readiness; owner activation pending
+# Current state — M3 final five: local implementation verified, live gates remain closed
+
+Checkpoint M3-FINAL-FIVE, 2026-10-27 (Asia/Calcutta), Codex. Branch m3-ai-content-studio; baseline HEAD 4e613c1. Preserved prior H1 and owner changes. No commit/push/deploy, billing, remote migration/object mutation, account change or real publishing.
+
+Delivered independent review of prior H1 diff, genuine JPEG fixtures, real Pillow/ICC/orientation processing PoC, inactive bounded private-service candidate adapter and explicit verified-evidence Worker route injection. acceptedMediaProviders stays empty and trustedJpegVerifier stays null. New integration requires another reviewer before live acceptance.
+
+Actual verification: npm run check 345/345 PASS (0 failed/skipped/cancelled), boundaries/typecheck/builds PASS; UI 26/26, integrated Studio 13/13, smoke, staging dry-run and diff PASS. Processor 11/11, independent Chromium 6/6 with zero outbound requests, final focused tests 4/4 PASS after source snapshot hardening. Logs: work/m3-final-five/. Initial Python fixture failures and scoped final reruns are documented, not hidden.
+
+Read-only staging: 22 migrations, one stored verified/unexpired publishing grant with scope, zero trusted media attestations; R2 public URL disabled/no custom domains. Deployed egress/publishing/callback flags false. Source/current state evidence does not prove live Meta acceptance.
+
+H1 private-upload deployment: GO for explicit owner approval. Trusted JPEG/runtime delivery/first post: NO-GO pending accepted isolation/provenance, raw-source-to-new-asset evidence orchestration, fresh independent review, current Meta docs and controlled retrieval/post approval. Next: M3-FINAL-PROCESSOR-ACCEPTANCE and M3-FINAL-INDEPENDENT-QA. M4 not started. See docs/M3_FINAL_FIVE_EXECUTIVE_REPORT.md and its five linked subject reports.
+
+## Historical H1 checkpoint
+# Current state — H1 trusted JPEG readiness; structural hardening done, trusted processing blocked
+
+Checkpoint H1-READINESS, 2026-10-27 (Asia/Calcutta), GitHub Copilot. Branch `m3-ai-content-studio`, HEAD `4e613c1` (owner commit "JPEG uploads", in sync with origin). H1 changes uncommitted, nothing staged. Owner `.gitignore`, `.vscode/settings.json`, private Wrangler files and secrets untouched. No deployment, remote D1/R2/Cloudflare action, Meta call, publishing, commit or push.
+
+Changes: R2 objects for new uploads now carry an allowlisted server-derived `Content-Type` (`image/jpeg`/`video/mp4`, else `application/octet-stream`); existing objects unchanged. Reproduced and fixed a privacy defect: `stripJpegMetadata` kept EXIF/GPS/COM between progressive scans, appended JPEGs after the first EOI and JFIF thumbnails; it is now a whole-stream allowlist that fails closed on unknown markers, and rejections return 400. Files: `packages/data/src/{media-storage,r2-media-storage,media-store,index}.ts`, `packages/security/src/media-validation.ts`, new `tests/h1-trusted-jpeg.test.ts`, malformed EXIF fixture length corrected in `tests/media.test.ts`.
+
+Checks (logs `work/h1/`): reproduction failed first as expected; first focused post-fix run 30/35 (test assertion + malformed legacy fixture, corrected); first `npm run check` FAILED typecheck in new test, fixed; rerun **341/341 PASS** exit 0; UI 26/26, Studio 13/13, smoke, `npm run staging:prepare` dry-run, `git diff --check` PASS.
+
+Status: H1 **PARTIAL / BLOCKED** — no entropy decoding, sRGB or orientation proof; Workers Free 10 ms CPU rules out in-request decoding. `trustedJpegVerifier` stays null. First real Instagram photo **NO-GO**. Next: owner reviews docs/M3_H1_TRUSTED_JPEG_READINESS.md, decides trusted-processing architecture (Section 8/15), approves commit and independent QA of the stripping change.
+
+## Historical staging upload readiness checkpoint
 
 Checkpoint STAGING-UPLOAD-READY, 2026-10-27 (Asia/Calcutta), GitHub Copilot. Branch `m3-ai-content-studio`, HEAD `fea1af1`. Changes uncommitted, nothing staged. Owner `.gitignore`, `.vscode/settings.json`, private Wrangler files and secrets untouched. No deployment, remote D1/R2/Cloudflare action, Meta call, publishing, commit or push.
 

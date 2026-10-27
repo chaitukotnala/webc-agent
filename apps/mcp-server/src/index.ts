@@ -9,6 +9,7 @@ import {scheduledPublishing,type SchedulerEnv} from './publishing-scheduler.ts';
 import {isMediaDeliveryPath,mediaDeliveryError} from './media-delivery.ts';
 import {loadMediaDelivery,type MediaDeliveryEnv} from './media-delivery-config.ts';
 import {trustedJpegVerifier,type TrustedJpegVerifier} from './trusted-media.ts';
+import type {MediaVerificationService} from './media-verification.ts';
 import { loadInstagramSetup, loadInstagramProviderSetup, type InstagramEnv } from './instagram-config.ts';
 import { handleInstagramCallbackRedirect, handleInstagramProviderRequest, isInstagramProviderPath } from './instagram-routes.ts';
 import { createAuthenticatedHandler, createHandler } from './server.ts';
@@ -106,12 +107,12 @@ function createSafeRequest(request: Request, body: Uint8Array, isBinary = false)
   return new Request(request.url, init);
 }
 
-async function handleRequest(request: Request, env: Env, verifier:TrustedJpegVerifier|null): Promise<Response> {
+async function handleRequest(request: Request, env: Env, verifier:TrustedJpegVerifier|null,verification?:MediaVerificationService): Promise<Response> {
     const url = new URL(request.url);
     // Narrow capability ingress precedes Clerk, OAuth setup and SPA fallback. Configuration validates
     // the exact origin independently; no authentication failure can redirect a bearer capability URL.
     if(isMediaDeliveryPath(url.pathname)) {
-      const delivery=await loadMediaDelivery(env,url,verifier);
+      const delivery=await loadMediaDelivery(env,url,verifier,verification);
       return delivery?delivery.fetch(request):mediaDeliveryError(request,503);
     }
     const staging = stagingConfig(env);
@@ -231,13 +232,13 @@ async function handleRequest(request: Request, env: Env, verifier:TrustedJpegVer
 }
 
 /** Dependency selection is build-time server composition, never request-controlled. */
-export function createWorker(verifier:TrustedJpegVerifier|null=trustedJpegVerifier) { return {
+export function createWorker(verifier:TrustedJpegVerifier|null=trustedJpegVerifier,verification?:MediaVerificationService) { return {
   async scheduled(_controller:unknown,env:Env) {
     return scheduledPublishing(env);
   },
   async fetch(request: Request, env: Env): Promise<Response> {
     try {
-      const response = await handleRequest(request, env, verifier);
+      const response = await handleRequest(request, env, verifier,verification);
       return env.APP_ENV === 'staging' ? stagingHeaders(response, env) : response;
     } catch {
       const response = json({ error: 'Request unavailable' }, 503);
