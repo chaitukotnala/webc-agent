@@ -123,7 +123,7 @@ try {
         });
         return;
       } else if (path.endsWith('/media') && method === 'GET') {
-        result = { assets: mediaAssets };
+        result = { assets: mediaAssets, uploadsEnabled: true, videoUploadsEnabled: false, storageStatus: 'available' };
       } else if (method === 'DELETE') {
         mediaAssets = [];
         result = { deleted: true };
@@ -566,6 +566,8 @@ try {
   await page.getByRole('button', { name: 'Media', exact: true }).click();
   await page.getByRole('heading', { name: 'Media library', exact: true }).waitFor();
   await page.getByText('Your media library is empty.').waitFor();
+  // Staging-shaped capability: private photo uploads available, video remains local-only and hidden.
+  assert.equal(await page.getByLabel('Upload Reel video',{exact:true}).count(),0);
 
   const corruptChooserPromise = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Upload photo', exact: true }).click();

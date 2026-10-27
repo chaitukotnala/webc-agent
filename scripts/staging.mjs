@@ -4,7 +4,7 @@ import { readFile, mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { build } from 'vite';
-import { stagingWebDirectory, validateOwnerPublishableKey } from './staging-build-config.ts';
+import { stagingWebDirectory, validateOwnerPublishableKey, validateStagingMediaUploads } from './staging-build-config.ts';
 
 const args = process.argv.slice(2);
 assert.ok(args.length === 0 || (args.length === 2 && args[0] === '--owner-config'), 'Only --owner-config <path> is supported');
@@ -48,7 +48,7 @@ if (config.vars.MEDIA_EGRESS_TTL_SECONDS !== undefined) {
   assert.ok(Number(config.vars.MEDIA_EGRESS_TTL_SECONDS) >= 300 && Number(config.vars.MEDIA_EGRESS_TTL_SECONDS) <= 3600);
 }
 assert.equal(config.vars.INSTAGRAM_CALLBACK_ID_MODE, 'observe');
-assert.notEqual(config.vars.MEDIA_UPLOADS_ENABLED, 'true', 'Build with durable uploads disabled; activation requires separate approval');
+validateStagingMediaUploads(config, Boolean(args.length));
 if (config.vars.MEDIA_STORAGE_MODE !== undefined)
   assert.ok(['disabled','memory','r2'].includes(config.vars.MEDIA_STORAGE_MODE));
 if (config.r2_buckets !== undefined) assert.deepEqual(config.r2_buckets,

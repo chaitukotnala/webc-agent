@@ -375,3 +375,10 @@ Historical DONE media rows describe local foundations, not durable/publishing ac
 | H-HARDENING-LIVE-ACTIVATION | BLOCKED | Trusted JPEG/video services, accepted runtime composition, current Meta/account fetch acceptance, URL-log protection, capacity/cost limits, independent QA and explicit owner configuration/activation approval. No remote/Git actions authorized. |
 
 Architecture decision: docs/M3_HARDENING_ARCHITECTURE.md. Actual HEAD/upstream f9bb891; owner files preserved.
+
+## Staging private photo uploads readiness (2026-10-27)
+
+| ID | Status | Acceptance / evidence |
+|---|---|---|
+| STAGING-UPLOAD-READINESS | DONE (developer) | Root cause confirmed (absent `MEDIA_UPLOADS_ENABLED` plus unconditional build prohibition). Fixed staging quota leak for expired unconsumed intents; video uploader hidden unless server advertises it; owner-only build gate. Focused 34/34, `npm run check` 337/337, UI 26/26, Studio 13/13, smoke, staging dry-run and diff check PASS. Report: docs/M3_STAGING_PRIVATE_UPLOAD_READINESS.md |
+| STAGING-UPLOAD-ACTIVATION | BLOCKED (owner) | Owner adds `MEDIA_UPLOADS_ENABLED="true"` to the ignored owner config, confirms bucket privacy and remote media schema, runs owner-config prepare, and separately approves deployment, then performs report Section 8. No egress, publishing, video or Cron. |

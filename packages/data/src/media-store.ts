@@ -82,7 +82,14 @@ export class MediaStore {
     if(expectedMime==='video/mp4')await this.#videoReady();
     const now = this.#now(), expiresAt = now + 900_000, id = crypto.randomUUID();
     // Reservations cover pending uploads, live assets and recently deleted physical objects.
+    // Expired unconsumed intents never created an object (operation insert consumes the intent atomically),
+    // so their reservations are released here; staging has no autonomous or remote recovery trigger.
     const result = await this.#db.batch([
+      this.#sql(`UPDATE media_quota_reservations SET state='released'
+        WHERE organization_id=? AND state='held' AND EXISTS(SELECT 1 FROM media_upload_intents i
+          WHERE i.organization_id=? AND i.id=media_quota_reservations.intent_id AND i.consumed=0 AND i.expires_at<=?)
+        AND NOT EXISTS(SELECT 1 FROM media_object_operations o WHERE o.organization_id=? AND o.intent_id=media_quota_reservations.intent_id)
+        AND ${this.#gate('write')}`, [org,org,now,org,org,this.#identity.subject]),
       this.#sql(`INSERT INTO media_upload_intents(organization_id,id,actor_id,max_bytes,expected_mime,expires_at,created_at)
         SELECT ?,?,?,?,?,?,? WHERE ${this.#gate('write')}
         AND (SELECT COUNT(*) FROM media_quota_reservations WHERE organization_id=? AND state='held') +
@@ -101,7 +108,7 @@ export class MediaStore {
         SELECT ?,?,?,'intent.created',?,? WHERE EXISTS(SELECT 1 FROM media_upload_intents WHERE organization_id=? AND id=?)`,
         [org,crypto.randomUUID(),this.#identity.subject,id,now,org,id])
     ]);
-    if (!result[0]?.meta.changes) throw new HttpError(409, 'Upload intent unavailable or media quota reached');
+    if (!result[1]?.meta.changes) throw new HttpError(409, 'Upload intent unavailable or media quota reached');
     return { id, expiresAt, maxBytes, expectedMime };
   }
 

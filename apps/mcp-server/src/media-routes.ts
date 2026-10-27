@@ -41,6 +41,7 @@ export async function handleMedia(
       return json({
         assets,
         uploadsEnabled: storageAvailable,
+        videoUploadsEnabled: storageAvailable && ['local','test'].includes(options.appEnv ?? ''),
         storageStatus: storageAvailable ? 'available' : 'unavailable',
         storageMessage: storageAvailable
           ? undefined

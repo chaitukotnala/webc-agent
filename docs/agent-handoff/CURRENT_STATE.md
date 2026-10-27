@@ -1,31 +1,41 @@
-# Current state — M3 H1–H5 local hardening verified; independent QA pending
+﻿# Current state — Staging private photo upload readiness; owner activation pending
+
+Checkpoint STAGING-UPLOAD-READY, 2026-10-27 (Asia/Calcutta), GitHub Copilot. Branch `m3-ai-content-studio`, HEAD `fea1af1`. Changes uncommitted, nothing staged. Owner `.gitignore`, `.vscode/settings.json`, private Wrangler files and secrets untouched. No deployment, remote D1/R2/Cloudflare action, Meta call, publishing, commit or push.
+
+Root cause of staging "Uploads unavailable": `MEDIA_UPLOADS_ENABLED` absent (media-config.ts:17) and `scripts/staging.mjs` prohibited enabling it. Changed: owner-only build gate (`scripts/staging-build-config.ts`, `scripts/staging.mjs`), expired-intent quota release in `packages/data/src/media-store.ts`, `videoUploadsEnabled` in `media-routes.ts` and `MediaLibrary.tsx`, tests in `tests/media-durable.test.ts`, `tests/staging-build.test.ts`, `scripts/ui-test.mjs`.
+
+Checks: focused 34/34 PASS (reproduction failed first as expected); `npm run check` first run FAILED typecheck in new test, fixed, rerun **337/337 PASS** exit 0; UI 26/26, Studio 13/13, smoke, `npm run staging:prepare` dry-run, `git diff --check` PASS.
+
+Next (owner): add `MEDIA_UPLOADS_ENABLED="true"` to the owner config, confirm bucket privacy and remote media schema, run owner-config prepare, approve deployment, then follow docs/M3_STAGING_PRIVATE_UPLOAD_READINESS.md Section 8. **CONDITIONAL GO** for private staging photo uploads only; egress, publishing, staging video and Cron remain NO-GO. H-HARDENING-INDEPENDENT-QA remains pending.
+
+## Historical H1–H5 checkpoint
 
 Checkpoint M3-HARDENING, 2026-10-27 (Asia/Calcutta), Codex. Inspected branch `m3-ai-content-studio`, HEAD and upstream `f9bb891f9f6f876f7bfb8b9a6ad30f60f7249f52`. That owner checkpoint includes D6. No staged changes. This session's hardening changes remain uncommitted; owner `.gitignore`, `.vscode/settings.json`, private Wrangler manifests and backups are preserved. No cloud/provider mutation, real media egress, deployment, commit or push.
 
-Implemented local boundaries: private Images candidate normalization (always ineligible), strict JPEG privacy envelope, fail-closed isolated video inspection protocol, exact immutable verification evidence with renewal/recovery, version-2 photo/carousel/Reel capabilities and bounded ranges, scheduler fairness/backoff, stale-run reconciliation and owner diagnostics/maintenance. Additive migrations 0021 and 0022 preserve populated history. Existing D1–D6 architecture and default-disabled live gates remain intact.
+Implemented local boundaries: private Images candidate normalization (always ineligible), strict JPEG privacy envelope, fail-closed isolated video inspection protocol, exact immutable verification evidence with renewal/recovery, version-2 photo/carousel/Reel capabilities and bounded ranges, scheduler fairness/backoff, stale-run reconciliation and owner diagnostics/maintenance. Additive migrations 0021 and 0022 preserve populated history. Existing D1â€“D6 architecture and default-disabled live gates remain intact.
 
 H1/H2 trusted decoding/color/privacy acceptance is **BLOCKED** on audited processing infrastructure. Synthetic receipts are test-only. H3 is an explicitly injected local composition, not an activated Worker route. H5 cloud capacity/cost and incident acceptance require owner configuration. Independent QA has not been performed. No production readiness is asserted.
 
 Final developer evidence: `npm run check` **332/332 PASS**, zero failed/skipped/canceled, exit 0; boundaries, typecheck and Worker/Vite builds PASS. Combined focused 61/61, renewal 16/16, added signed-binding/owner-removal regression 1/1; all 20 verified-delivery tests pass in the final full run. Browser 26/26, integrated Studio 13/13, synthetic smoke, staging dry-run and final diff check PASS, exit 0. Initial migration-comment and test-fixture failures are recorded in [H4](../M3_H4_INTEGRATION_SECURITY_REPORT.md), not hidden or carried forward as passes. Final full evidence: `work/hardening-check-verified.log` and `.exit`.
 
-Files and next steps: [final handoff](../M3_HARDENING_FINAL_HANDOFF.md), [architecture D049](../M3_HARDENING_ARCHITECTURE.md), H1–H5 reports linked there. **GO for fresh independent local security QA only**, task H-HARDENING-INDEPENDENT-QA. Live activation remains NO-GO pending trusted processors, audited composition, current Meta acceptance, resource budgets and explicit owner approval. No further development/activation is started by this handoff.
+Files and next steps: [final handoff](../M3_HARDENING_FINAL_HANDOFF.md), [architecture D049](../M3_HARDENING_ARCHITECTURE.md), H1â€“H5 reports linked there. **GO for fresh independent local security QA only**, task H-HARDENING-INDEPENDENT-QA. Live activation remains NO-GO pending trusted processors, audited composition, current Meta acceptance, resource budgets and explicit owner approval. No further development/activation is started by this handoff.
 
 ## Historical D6 checkpoint (owner committed subsequently as f9bb891)
 
-Checkpoint D6-VERIFY, 2026-10-27 (Asia/Calcutta), GitHub Copilot. Branch `m3-ai-content-studio`; HEAD `48320a2` unchanged. D6 files are uncommitted; no staged changes. Owner `.gitignore` and `.vscode/settings.json`, private Wrangler configurations and D1–D5 work are preserved. No remote/deployment/provider actions occurred.
+Checkpoint D6-VERIFY, 2026-10-27 (Asia/Calcutta), GitHub Copilot. Branch `m3-ai-content-studio`; HEAD `48320a2` unchanged. D6 files are uncommitted; no staged changes. Owner `.gitignore` and `.vscode/settings.json`, private Wrangler configurations and D1â€“D5 work are preserved. No remote/deployment/provider actions occurred.
 
 ## Final verification results
 
-- Focused D6/Reels + D4 scheduler: `node --experimental-strip-types --test tests/reels-publishing.test.ts tests/publishing-scheduler.test.ts` — **26/26 PASS**, 0 failed/skipped/cancelled.
-- R2 storage durability/recovery: `node --experimental-strip-types --test tests/media-durable.test.ts` — **17/17 PASS**, 0 failed/skipped/cancelled.
-- `npm run check` — **296/296 PASS**, 0 failed/skipped/cancelled; boundaries, typecheck, Worker dry-run (1017.69 KiB; 210.18 KiB gzip), Vite build pass.
-- `node scripts/ui-test.mjs` — **26/26 PASS**.
-- `node scripts/local-studio-test.mjs` — **13/13 PASS**, real local Worker/D1/R2 and scheduled handler; zero outbound provider requests and zero browser exceptions.
-- `node scripts/smoke-synthetic.mjs` — **PASS**, modern and legacy local Worker.
-- `npm run staging:prepare` — **PASS**, dry-run only.
-- `git diff --check` — **PASS**, exit 0; only CRLF normalization warnings.
+- Focused D6/Reels + D4 scheduler: `node --experimental-strip-types --test tests/reels-publishing.test.ts tests/publishing-scheduler.test.ts` â€” **26/26 PASS**, 0 failed/skipped/cancelled.
+- R2 storage durability/recovery: `node --experimental-strip-types --test tests/media-durable.test.ts` â€” **17/17 PASS**, 0 failed/skipped/cancelled.
+- `npm run check` â€” **296/296 PASS**, 0 failed/skipped/cancelled; boundaries, typecheck, Worker dry-run (1017.69 KiB; 210.18 KiB gzip), Vite build pass.
+- `node scripts/ui-test.mjs` â€” **26/26 PASS**.
+- `node scripts/local-studio-test.mjs` â€” **13/13 PASS**, real local Worker/D1/R2 and scheduled handler; zero outbound provider requests and zero browser exceptions.
+- `node scripts/smoke-synthetic.mjs` â€” **PASS**, modern and legacy local Worker.
+- `npm run staging:prepare` â€” **PASS**, dry-run only.
+- `git diff --check` â€” **PASS**, exit 0; only CRLF normalization warnings.
 
-The populated 0001–0019 → 0020 regression compares all application-table rows and verifies historical credentials/ciphertext, M1–M3 and H022/H031/D3/D5 records, media metadata/pins and FK integrity. The R2 guard is enforced for video intent creation, completion, metadata lookup and byte reads; missing schema/non-R2/missing/corrupt/mismatched evidence fail closed. Scheduler identities are scoped to their persisted job/delegation; pins remain for uncertain outcomes and release on terminal/cancel paths. All provider outcomes were synthetic; Meta mode rejects Reels before provider calls/capability issuance.
+The populated 0001â€“0019 â†’ 0020 regression compares all application-table rows and verifies historical credentials/ciphertext, M1â€“M3 and H022/H031/D3/D5 records, media metadata/pins and FK integrity. The R2 guard is enforced for video intent creation, completion, metadata lookup and byte reads; missing schema/non-R2/missing/corrupt/mismatched evidence fail closed. Scheduler identities are scoped to their persisted job/delegation; pins remain for uncertain outcomes and release on terminal/cancel paths. All provider outcomes were synthetic; Meta mode rejects Reels before provider calls/capability issuance.
 
 Report: [M3 D6 Reels implementation report](../M3_D6_REELS_IMPLEMENTATION_REPORT.md). No code fix was needed during final verification.
 
@@ -73,7 +83,7 @@ Next: **D3-INDEPENDENT-QA** reviews the exact job/request/lease/capability fence
 
 ---
 
-# Current state — D2: publishing OAuth UI developer verification complete
+# Current state â€” D2: publishing OAuth UI developer verification complete
 
 Date: 2026-10-26 (Asia/Calcutta). Developer: Codex. Branch `m3-ai-content-studio`; HEAD `b2f22a9990ec6e8ce79e7fd9c2686859b52a6fce`, unchanged. H031-B is present in the owner's local Git checkpoint. Existing `.gitignore` and `.vscode/settings.json` changes preserved.
 
@@ -89,9 +99,9 @@ Historical checkpoints follow unchanged.
 
 ---
 
-# Current state — H031-B: capability verified; trusted JPEG dependency blocked
+# Current state â€” H031-B: capability verified; trusted JPEG dependency blocked
 
-Date: 2026-10-26 (Asia/Calcutta). Developer: Codex. Branch `m3-ai-content-studio`; baseline `6918515ffe1e6c2414a1e1672789917513fcb000`. Owner attachment authorizes H031-B with master-review C1–C8. Existing `.gitignore`, `.vscode/settings.json` and pre-existing documentation edits preserved. No commit/push or remote actions.
+Date: 2026-10-26 (Asia/Calcutta). Developer: Codex. Branch `m3-ai-content-studio`; baseline `6918515ffe1e6c2414a1e1672789917513fcb000`. Owner attachment authorizes H031-B with master-review C1â€“C8. Existing `.gitignore`, `.vscode/settings.json` and pre-existing documentation edits preserved. No commit/push or remote actions.
 
 Report: [H031-B implementation](../H031_B_IMPLEMENTATION_REPORT.md). Signed job-bound capabilities, private-R2 verified GET/HEAD ingress before Clerk, durable issuance hashes/request budgets/evidence, additive migration 0016, mock-dispatch injection and safe configuration are implemented. Original B2 approval expiry is preserved. Uncertain jobs retain pins. No real Meta transport, public bucket access or live activation.
 
@@ -99,7 +109,7 @@ Report: [H031-B implementation](../H031_B_IMPLEMENTATION_REPORT.md). Signed job-
 
 Final `npm run check`: **236/236 PASS**, zero failed/skipped/canceled, 180.60s (including 22 new H031 + 33 B3 tests); typecheck, Worker/Vite builds and boundaries PASS. UI **21/21**, smoke, staging dry-run and diff check PASS. Integrated Studio **9/9 PASS** using temporary IPv6 loopback copies because the owner demo occupies IPv4 5173; standard command's port-conflict failures are recorded in the report. Initial full run also passed; final run includes the additional validator/hash-mutation guard. Logs: `work/h031-b/`, especially `check-final.log` and `local-studio-ipv6.log`.
 
-Changes: new capability signer, delivery service/config/trusted-verifier boundary, migration 0016, 22 focused tests and report; narrow Worker ingress and optional mock-dispatch factory; inert staging config/check updates and all three handoffs. No changes to migration files 0001–0015, dependencies or owner credentials. Historical 0001–0015 table snapshots and populated legacy simulation/media/grant/job records survive 0016; local foreign-key checks pass.
+Changes: new capability signer, delivery service/config/trusted-verifier boundary, migration 0016, 22 focused tests and report; narrow Worker ingress and optional mock-dispatch factory; inert staging config/check updates and all three handoffs. No changes to migration files 0001â€“0015, dependencies or owner credentials. Historical 0001â€“0015 table snapshots and populated legacy simulation/media/grant/job records survive 0016; local foreign-key checks pass.
 
 Next: **H031-B-TRUSTED-JPEG** selects and proves a licensed, pinned decoder/color pipeline; **H031-B-INDEPENDENT-QA** reviews capability authorization, lifecycle, schema, buffers, logs and defaults. Developer recommendation: GO to independent foundation review; NO-GO for trusted-media completion or activation. Do not enable media delivery or begin live transport/other milestones. This checkpoint stops with the authorized fail-closed fallback clearly recorded.
 
@@ -107,11 +117,11 @@ Historical checkpoints follow unchanged.
 
 ---
 
-# Current state — M3-LOCAL-INTEGRATION-FIX: developer verification complete
+# Current state â€” M3-LOCAL-INTEGRATION-FIX: developer verification complete
 
 Date: 2026-10-26 (Asia/Calcutta). Developer: Codex. Branch: `m3-ai-content-studio`. Implementation baseline: `28b3c42`; actual HEAD on continuation: `6918515ffe1e6c2414a1e1672789917513fcb000`. The latter commit was created outside this run; no commit/push was performed here. Owner `.gitignore` and `.vscode/settings.json` are preserved.
 
-Report: [M3 local integration fixes](../M3_LOCAL_INTEGRATION_FIX.md). **G1–G4/S1–S5 corrected; GO to independent QA, not independent acceptance or live activation.** Atomic generation authorization/audit/readiness, meaningful mock controls/edit protection, recoverable submissions, authenticated thumbnails, verified capability labels, truthful execution/cancellation/history and explicit DST fold choice are implemented. The existing B3 dispatcher is composed only behind explicit local synthetic environment and signed-session gates. Real OAuth/publishing and public media retrieval remain disabled; accepted B1/B2/B3 authorization/expiry/pin invariants remain intact. No migration was added or modified.
+Report: [M3 local integration fixes](../M3_LOCAL_INTEGRATION_FIX.md). **G1â€“G4/S1â€“S5 corrected; GO to independent QA, not independent acceptance or live activation.** Atomic generation authorization/audit/readiness, meaningful mock controls/edit protection, recoverable submissions, authenticated thumbnails, verified capability labels, truthful execution/cancellation/history and explicit DST fold choice are implemented. The existing B3 dispatcher is composed only behind explicit local synthetic environment and signed-session gates. Real OAuth/publishing and public media retrieval remain disabled; accepted B1/B2/B3 authorization/expiry/pin invariants remain intact. No migration was added or modified.
 
 Actual completed developer checks:
 
@@ -130,7 +140,7 @@ Historical checkpoints follow unchanged.
 
 ---
 
-# Current state — M3-MASTER-REVIEW: integration corrections required
+# Current state â€” M3-MASTER-REVIEW: integration corrections required
 
 Date: 2026-10-25 (Asia/Calcutta). Reviewer: Codex, owner-assigned Astra architecture review. Verified branch/HEAD: `m3-ai-content-studio`, `28b3c42d7757a31c9ee6ea5cf5cb30deaf46f729`. B3/H029 are committed; AI drafting/PublishingModal and H030/H031 remain uncommitted. Preserve all owner and agent changes.
 
@@ -138,13 +148,13 @@ Report: [M3 master review](../M3_ASTRA_MASTER_REVIEW.md). M3 is partially comple
 
 Fresh focused results: generation + Studio API suites **11/11 PASS**; boundaries/instruction parity, typecheck and diff check PASS. Additional isolated probes reproduce generation revocation-before-commit, rejected-request audit growth, empty schema-marker acceptance and ignored length/objective controls. Source findings identify Studio lost-response duplicate-job risk, unauthenticated thumbnails, misleading grant/cancellation labels and implicit DST fold selection. Full/browser/smoke/staging suites were not repeated, per the review-only instruction. Previous counts below remain historical/developer-reported; independent M3-02A/03A QA is deferred.
 
-Exact next task: **M3-LOCAL-INTEGRATION-FIX**, scoped in the report. Correct G1–G4/S1–S5, connect the existing mock dispatcher through authorized local composition, and demonstrate authenticated browser → Worker → D1/private media → approval → one mock publication → restart/status recovery. Independent QA is required before acceptance/live progression. H031 has targeted schema/lifecycle/runtime conditions; no H031-R3 is needed.
+Exact next task: **M3-LOCAL-INTEGRATION-FIX**, scoped in the report. Correct G1â€“G4/S1â€“S5, connect the existing mock dispatcher through authorized local composition, and demonstrate authenticated browser â†’ Worker â†’ D1/private media â†’ approval â†’ one mock publication â†’ restart/status recovery. Independent QA is required before acceptance/live progression. H031 has targeted schema/lifecycle/runtime conditions; no H031-R3 is needed.
 
 This review changed only its report and minimal CURRENT_STATE/TASK_TRACKER records. No application/test/migration edits, credentials access, cloud/Meta operations, commit or push. Historical records follow unchanged.
 
 ---
 
-# Current state — M3-02A: AI Content Drafting Foundation complete, verified locally
+# Current state â€” M3-02A: AI Content Drafting Foundation complete, verified locally
 
 Date: 2026-10-25 (Asia/Calcutta). Agent: Implementation Developer (M3-02A).
 Branch: `m3-ai-content-studio`. Baseline HEAD: `28b3c42` ("feat: H028-B3 durable mock publishing and H029 QA"), unchanged; no commit or push.
@@ -178,7 +188,7 @@ Status: **M3-02A Complete & Verified Locally**. Working Studio AI content sugges
 
 ---
 
-# Current state — H031-A-R2: implementation contract finalized, pending owner review
+# Current state â€” H031-A-R2: implementation contract finalized, pending owner review
 
 Date: 2026-10-25 (Asia/Calcutta). Agent: Lead Architect / Architecture Reviewer (H031-A-R2).
 Branch: `m3-ai-content-studio`. Baseline HEAD: `28b3c42` ("feat: H028-B3 durable mock publishing and H029 QA"), unchanged; no commit or push.
@@ -190,17 +200,17 @@ Recommendation: Adopt Option B (Cloudflare Worker capability route `GET /media/e
 
 - Core design: Authenticated Worker capability route (`GET /media/egress/:capability_token`) backed by private R2 native binding (`env.MEDIA_BUCKET`).
 - Final contract corrections incorporated:
-  1. Claim deadline vs processing horizon: `photo_jobs.expires_at = dueAt + 15m` strictly enforces initial claim deadline only; in-flight container processing is governed by `MEDIA_EGRESS_TTL_SECONDS` (bounded 300s–3600s) and active execution state. Meta provides zero API to update container URLs once created. Optional additive migration `0015` (`processing_expires_at`) identified for future schema clarity.
+  1. Claim deadline vs processing horizon: `photo_jobs.expires_at = dueAt + 15m` strictly enforces initial claim deadline only; in-flight container processing is governed by `MEDIA_EGRESS_TTL_SECONDS` (bounded 300sâ€“3600s) and active execution state. Meta provides zero API to update container URLs once created. Optional additive migration `0015` (`processing_expires_at`) identified for future schema clarity.
   2. Positive bounded JPEG decoding: Replaced marker inspection with full bounded pixel decoding (max 10.3 MB buffer), complete ICC profile structure interpretation, sRGB normalization, derivative generation, and pre-exposure complete-byte hash verification before any bytes are exposed. `publishEligible: false` strictly retained.
   3. Concurrency-safe abuse control: Adopted Two-Tier Bounded Abuse Control (Cloudflare edge rate limiting at 10 requests/min per token + durable audit ledger on delivery) to prevent D1 write lock contention during concurrent crawler hits. Documented D1 counter alternative and schema implication if durable counters are selected.
   4. Supported Web Crypto HMAC: Eliminated unsupported `timingSafeEqual()`; adopted native `crypto.subtle.verify("HMAC", ...)`. Specified deterministic canonical format (`v1:kid:org:job:asset:hash:exp:nonce`), 512-byte token ceiling, and URL log redaction (`/media/egress/[REDACTED]`).
   5. Separated operational switches: Independent fail-closed environment variables `INSTAGRAM_MEDIA_EGRESS_ENABLED = "false"` and `INSTAGRAM_PUBLISHING_ENABLED = "false"`. Neither can override job-level authorization.
-- Zero database migrations: Existing schema (0001–0014) fully satisfies requirements.
+- Zero database migrations: Existing schema (0001â€“0014) fully satisfies requirements.
 - Scope restrictions: Documentation only; zero code, migrations, or cloud mutations.
 
 ---
 
-# Current state — H030: local application acceptance & gap assessment complete, GO for activation prep
+# Current state â€” H030: local application acceptance & gap assessment complete, GO for activation prep
 
 Date: 2026-10-25 (Asia/Calcutta). Agent: QA and Integration Reviewer (H030).
 Branch: `m3-ai-content-studio`. Baseline HEAD: `28b3c42` ("feat: H028-B3 durable mock publishing and H029 QA"), unchanged; no commit or push.
@@ -225,7 +235,7 @@ Recommendation: **GO** for preparing publishing activation (media retrieval gate
 
 - Audit identified 3 verified layers:
   1. Browser-verified: Studio SPA layout, light/dark themes, logo inversion, header scroll pinning, Clerk auth, organization switching, draft concurrency conflict handling, R2 durable media uploads (2 MB ceiling, high-res mobile preview dialog, EXIF stripping), Instagram Basic profile rendering, single-flight refresh, and H022 simulation modal.
-  2. API-only verified: H028-B1 publishing authorization (`/oauth/upgrade`, AES-GCM purpose isolation, Creator/Business normalization), H028-B2 photo publishing (`/previews`, `/approvals`, `/jobs`, `/cancel`, deterministic manifests, media pinning, rolling quotas), and durable migrations 0001–0014.
+  2. API-only verified: H028-B1 publishing authorization (`/oauth/upgrade`, AES-GCM purpose isolation, Creator/Business normalization), H028-B2 photo publishing (`/previews`, `/approvals`, `/jobs`, `/cancel`, deterministic manifests, media pinning, rolling quotas), and durable migrations 0001â€“0014.
   3. Library-only verified: `MockPhotoDispatcher` and `MetaInstagramPhotoAdapter` (lease CAS, intent logging, container polling, 20-read budget, uncertain outcome retention).
 - Published roadmap to the first real owner-approved photo:
   - Phase 1: Controlled media retrieval gateway (short-lived HMAC signed R2 capability URL).
@@ -239,13 +249,13 @@ Recommendation: **GO** for preparing publishing activation (media retrieval gate
 - Owner's `.gitignore` edit (`/infra/cloudflare/.staging.env`) preserved.
 - Local `.vscode/settings.json` (disabling MSSQL false-positive errors on SQLite migrations) preserved.
 - Instruction files `AGENTS.md` and `.github/copilot-instructions.md` remain byte-for-byte identical.
-- Migrations 0001–0014 and all historical test files untouched.
+- Migrations 0001â€“0014 and all historical test files untouched.
 - `publishEligible: false` and synthetic URLs remain strictly enforced.
 - No git commits, pushes, remote deployments, or live provider operations performed.
 
 ---
 
-# Current state — H029-QA: independent QA review complete, GO
+# Current state â€” H029-QA: independent QA review complete, GO
 
 Date: 2026-10-25 (Asia/Calcutta). Agent: Independent Security and Regression Reviewer (H029 QA).
 Branch: `m3-ai-content-studio`. Baseline HEAD: `5b92ccf` ("feat: H028-B2 immutable approvals and durable publishing jobs"), unchanged; no commit or push.
@@ -288,13 +298,13 @@ Recommendation: **GO** for local H028-B3 implementation acceptance; remote cloud
 
 - Owner's `.gitignore` edit (`/infra/cloudflare/.staging.env`) preserved.
 - Instruction files `AGENTS.md` and `.github/copilot-instructions.md` remain byte-for-byte identical.
-- Migrations 0001–0013 and all historical test files untouched.
+- Migrations 0001â€“0013 and all historical test files untouched.
 - `publishEligible: false` and synthetic URLs remain strictly enforced.
 - No git commits, pushes, remote deployments, or live provider operations performed.
 
 ---
 
-# Current state — H028-B3-DEV: local implementation complete, ready for independent QA
+# Current state â€” H028-B3-DEV: local implementation complete, ready for independent QA
 
 Date: 2026-10-25 (Asia/Calcutta). Agent: Antigravity, backend implementation engineer taking over from Astra's interruption under approved H025-B.
 Branch: `m3-ai-content-studio`. Baseline HEAD: `5b92ccf` ("feat: H028-B2 immutable approvals and durable publishing jobs"), unchanged; no commit or push.
@@ -341,7 +351,7 @@ Status: Local B3 implementation and focused verification complete. Ready for ind
 - UI regression suite (`node scripts/ui-test.mjs`): PASS, 19/19 checks.
 - Synthetic smoke test (`node scripts/smoke-synthetic.mjs`): PASS.
 - Staging preparation (`npm run staging:prepare`): PASS (inert staging dry-run).
-- Migration preservation: PASS, populated 0001–0013 tables snapshot unchanged, zero foreign key check errors, media bytes intact, schema marker installed.
+- Migration preservation: PASS, populated 0001â€“0013 tables snapshot unchanged, zero foreign key check errors, media bytes intact, schema marker installed.
 - Whitespace check (`git diff --check`): PASS (zero errors).
 
 ## Files changed & preserved
@@ -361,7 +371,7 @@ Status: Local B3 implementation and focused verification complete. Ready for ind
 - Preserved:
   - Owner's `.gitignore` modification (`/infra/cloudflare/.staging.env`) preserved.
   - Byte-for-byte identical instructions between `AGENTS.md` and `.github/copilot-instructions.md` preserved.
-  - Migrations 0001–0013 and all existing tests untouched.
+  - Migrations 0001â€“0013 and all existing tests untouched.
   - Responsive UI, light/dark themes, and branding untouched.
 
 ## Next action & boundaries
@@ -375,7 +385,7 @@ Status: Local B3 implementation and focused verification complete. Ready for ind
 
 ---
 
-# Current state — H028-B2-FIX: GO to fresh independent QA
+# Current state â€” H028-B2-FIX: GO to fresh independent QA
 
 Date: 2026-10-25 (Asia/Calcutta). Agent: Codex, owner-assigned backend developer under H025-B.
 Branch: `m3-ai-content-studio`. HEAD: `e8266a03c0e5ecaa8483581e11693152e41e5ced`, unchanged. No staging/commit/push operation.
@@ -396,14 +406,14 @@ The four independent failures are corrected. Final frozen-source full check comp
 - Final frozen-source `npm run check`: PASS, 165/165, zero failures/skips/cancellations, boundaries/types/Worker dry-run/Vite build complete; exit 0.
 - Focused original + independent + remediation B2 suites: PASS, 37/37. Post-marker schema/migration cases: PASS, 3/3.
 - UI: PASS, 19 checks. Synthetic smoke: PASS. Staging preparation: PASS, inert dry-run only. Whitespace check: PASS.
-- Valid populated 0012→0013 fixtures: 29 historical table snapshots and ciphertext unchanged; FK checks clean. Separate duplicate/orphan fixtures preserve immutable history and uncertain pins while repairing lifecycle state. Earlier independent 0001–0012 preservation remains passing.
+- Valid populated 0012â†’0013 fixtures: 29 historical table snapshots and ciphertext unchanged; FK checks clean. Separate duplicate/orphan fixtures preserve immutable history and uncertain pins while repairing lifecycle state. Earlier independent 0001â€“0012 preservation remains passing.
 - An intermediate 159/164 run exposed five legacy SQL-splitter failures. Moving migration comments to the header fixed these without changing old tests; affected grant/staging suites then passed 18/18.
 
 ## Files and preservation
 
 Changed for remediation: photo-publishing store; B2 API routes; original quota fixture now uses 11 distinct drafts while retaining the 10-job limit assertions; implementation-report pointer and handoffs. New: migration 0013, remediation test file and remediation report. No B1/provider/frontend/storage implementation changes.
 
-`tests/photo-publishing-review.test.ts`, the owner's `.gitignore`, migrations 0001–0012 and all credentials/configuration remain unchanged. Initial file inventory and exact logs are under ignored `work/h028-b2-fix/`. Work stayed in this repository; no separate M3-02A worktree was opened or edited.
+`tests/photo-publishing-review.test.ts`, the owner's `.gitignore`, migrations 0001â€“0012 and all credentials/configuration remain unchanged. Initial file inventory and exact logs are under ignored `work/h028-b2-fix/`. Work stayed in this repository; no separate M3-02A worktree was opened or edited.
 
 ## Next action and limits
 
@@ -417,7 +427,7 @@ No real Meta calls, publishing, credentials/actions, cloud/R2 operations, remote
 
 The earlier NO-GO review below remains historical evidence. Remediation is not independent acceptance.
 
-# Current state — H028-B2-QA: NO-GO, remediation required
+# Current state â€” H028-B2-QA: NO-GO, remediation required
 
 Date: 2026-10-25 (Asia/Calcutta). Agent: Codex, owner-assigned independent verification pass.
 Branch: `m3-ai-content-studio`. HEAD: `e8266a03c0e5ecaa8483581e11693152e41e5ced`, unchanged; nothing staged or committed.
@@ -440,7 +450,7 @@ Added `tests/photo-publishing-review.test.ts`: 12 active adversarial tests, four
 - Expanded `npm run check`: FAIL, 149 passing / 4 failing / 153 total, zero skips/cancellations. Boundaries/typecheck passed; build was not reached in this expanded run.
 - Focused original + review B2 suites: FAIL, 21 passing / 4 failing / 25 total. All 13 original B2 tests pass.
 - Browser regression: PASS, 19 checks. Synthetic smoke: PASS. `npm run staging:prepare`: PASS, inert placeholder dry-run only.
-- Local 0001–0012 migration verification: PASS, 25 historical table snapshots unchanged with required M1/M2/H022/H026/B1 categories populated; zero FK violations; index/unique constraints verified.
+- Local 0001â€“0012 migration verification: PASS, 25 historical table snapshots unchanged with required M1/M2/H022/H026/B1 categories populated; zero FK violations; index/unique constraints verified.
 - Fresh Miniflare runtime with the same on-disk D1: PASS, jobs/pins/reservations/audits and encrypted credentials retained; retry returns the same job.
 - Full Worker authentication/Origin/Host/tenant-header checks and async revocation fences: PASS. `git diff --check`: PASS.
 
@@ -450,13 +460,13 @@ Evidence: ignored `work/h028-b2-review/` logs and initial SHA-256 file inventory
 
 This review changes only the new review report/test and these three handoff documents. Hash comparison preserves all pre-existing implementation, original tests, migrations, configuration and the owner's `.gitignore` change. No production remediation, remote D1/R2 changes, real Meta requests, account actions, commits, pushes or deployment occurred.
 
-Next: claim H028-B2-FIX, correct R1–R3 and resolve R4's audit contract; keep the regressions active. Re-run full verification and obtain fresh independent acceptance plus owner approval before committing or proceeding to separately authorized B3. Retain uncertain-outcome pins; do not unblock real delivery while `publishEligible:false`, trusted JPEG validation and secure retrieval remain unresolved.
+Next: claim H028-B2-FIX, correct R1â€“R3 and resolve R4's audit contract; keep the regressions active. Re-run full verification and obtain fresh independent acceptance plus owner approval before committing or proceeding to separately authorized B3. Retain uncertain-outcome pins; do not unblock real delivery while `publishEligible:false`, trusted JPEG validation and secure retrieval remain unresolved.
 
 ---
 
 The earlier implementation checkpoint below is historical; its GO-to-QA recommendation is superseded by the review above.
 
-# Current state — H028-B2-DEV: local implementation complete, independent QA pending
+# Current state â€” H028-B2-DEV: local implementation complete, independent QA pending
 
 Date: 2026-10-25 (Asia/Calcutta). Agent: Codex, owner-assigned architecture/backend implementation.
 Branch: `m3-ai-content-studio`. HEAD: `e8266a03c0e5ecaa8483581e11693152e41e5ced` (unchanged during B2).
@@ -479,7 +489,7 @@ Routes are loopback local/test only under `/api/organizations/:org/instagram/pub
 - `node scripts/smoke-synthetic.mjs`: PASS, modern/legacy local Worker scenarios.
 - `npm run staging:prepare`: PASS, inert placeholder staging dry-run only.
 - `git diff --check`: PASS.
-- Populated local 0011→0012 migration: all historical application table snapshots identical, zero foreign-key violations, stored media bytes equal. Existing historical migration tests pass in the full suite.
+- Populated local 0011â†’0012 migration: all historical application table snapshots identical, zero foreign-key violations, stored media bytes equal. Existing historical migration tests pass in the full suite.
 
 Evidence: ignored `work/h028-b2/` logs and initial file hashes. Initial typecheck caught a route composition property typo, corrected before final checks. The initial 10-test run was expanded to 13 tests; final results above are authoritative.
 
@@ -487,7 +497,7 @@ Evidence: ignored `work/h028-b2/` logs and initial file hashes. Initial typechec
 
 New: `packages/data/src/photo-publishing.ts`, `migrations/0012_photo_approval_jobs.sql`, `tests/photo-publishing.test.ts`, `docs/H028_B2_IMPLEMENTATION.md`.
 Modified: `packages/data/src/index.ts` exports, `apps/mcp-server/src/api.ts` routes, and the three handoff documents.
-Hash comparison confirms migrations 0001–0011, accepted B1 code/tests, media implementation, credentials/configuration and owner's pre-existing `.gitignore` edit are unchanged. The working tree contains B2 changes plus that owner edit. No Git staging/commit/push operation was performed.
+Hash comparison confirms migrations 0001â€“0011, accepted B1 code/tests, media implementation, credentials/configuration and owner's pre-existing `.gitignore` edit are unchanged. The working tree contains B2 changes plus that owner edit. No Git staging/commit/push operation was performed.
 
 ## Limits and exact next step
 
@@ -499,12 +509,12 @@ B3 remains blocked on independent B2 acceptance and owner approval, plus eligibl
 
 Historical B1 independent acceptance follows; it is preserved without rewriting its reported baseline.
 
-# Current state — H028-B1-ACCEPT: GO (Independent Security Acceptance Complete)
+# Current state â€” H028-B1-ACCEPT: GO (Independent Security Acceptance Complete)
 
-Checkpoint: H028-B1-ACCEPT — 2026-10-24 (Asia/Calcutta)
+Checkpoint: H028-B1-ACCEPT â€” 2026-10-24 (Asia/Calcutta)
 Agent: Antigravity (Independent Security Reviewer).
 Branch: `m3-ai-content-studio`. HEAD: `c4729fa4b7a14e2349ee1c1ef9681e20c3a03615` (unchanged).
-Status: **APPROVED (GO)**. Final independent security audit of H028-B1 remediation complete. All security findings F1–F6 resolved. Safe for local commit. H028-B2 unblocked. Remote cloud operations and live Meta publishing remain separately gated and BLOCKED.
+Status: **APPROVED (GO)**. Final independent security audit of H028-B1 remediation complete. All security findings F1â€“F6 resolved. Safe for local commit. H028-B2 unblocked. Remote cloud operations and live Meta publishing remain separately gated and BLOCKED.
 
 ## Verified security audit findings & properties
 
@@ -514,7 +524,7 @@ Status: **APPROVED (GO)**. Final independent security audit of H028-B1 remediati
 - **F4 (Meta API Creator Enum Alignment)**: Resolved. Official wire format types `Business` and `Media_Creator` are normalized case-insensitively to internal `'BUSINESS'` and `'CREATOR'`. Unsupported formats and consumer accounts cleanly fail closed with `account_type_ineligible`.
 - **F5 (Capability Proof & Cryptographic Usability)**: Resolved. `publishingCapability` verifies both scopes, active expiry, generation match, and active decryption under domain-separated purpose `webc-instagram-publish-v1`. If keys are rotated or unreadable, returns safe `canPublish: false` with diagnostic reasons. Post-await TOCTOU check re-verifies live membership and connection state.
 - **F6 (Strict Permission Shapes)**: Resolved. Array validation rejects mixed types, non-string entries, empty/malformed tokens, duplicates, and missing scopes. Positively requires both `instagram_business_basic` and `instagram_business_content_publish`.
-- **Migration & Data Preservation**: Both migration 0010 and 0011 cleanly apply over 0001–0009 and populated fixtures. Application tables, credentials, ciphertext, audits, mock jobs, and media bytes are preserved byte-for-byte; `PRAGMA foreign_key_check` returns 0 errors.
+- **Migration & Data Preservation**: Both migration 0010 and 0011 cleanly apply over 0001â€“0009 and populated fixtures. Application tables, credentials, ciphertext, audits, mock jobs, and media bytes are preserved byte-for-byte; `PRAGMA foreign_key_check` returns 0 errors.
 
 ## Actual verification results
 
@@ -540,12 +550,12 @@ Commit H028-B1 locally to `m3-ai-content-studio` or proceed to H028-B2 under the
 
 ---
 
-# Current state — H028-B1-REVERIFY: remediation verified; independent review pending
+# Current state â€” H028-B1-REVERIFY: remediation verified; independent review pending
 
-Checkpoint: H028-B1-REVERIFY — 2026-10-24 (Asia/Calcutta)
+Checkpoint: H028-B1-REVERIFY â€” 2026-10-24 (Asia/Calcutta)
 Agent: GitHub Copilot (local verification; not the final independent security approver).
 Branch: `m3-ai-content-studio`. HEAD: `c4729fa4b7a14e2349ee1c1ef9681e20c3a03615` (unchanged).
-Status: F1–F6 remediation and required local verification complete. Recommend GO for a fresh independent security review; H028-B1 is not approved for commit or follow-on work until that review records GO.
+Status: F1â€“F6 remediation and required local verification complete. Recommend GO for a fresh independent security review; H028-B1 is not approved for commit or follow-on work until that review records GO.
 
 ## Verified remediation
 
@@ -567,7 +577,7 @@ Status: F1–F6 remediation and required local verification complete. Recommend 
 | `node scripts/smoke-synthetic.mjs` | PASS modern and legacy local Worker scenarios. |
 | `npm run staging:prepare` | PASS dry-run only; no upload. |
 | `git diff --check` | PASS (exit 0; Git emitted line-ending normalization warnings only). |
-| Migration preservation regressions | PASS: populated 0001–0009 → 0010 and populated 0010 → 0011 cases; historical M1/M2/M3 rows, credentials/ciphertext, audits, jobs, media metadata/bytes preserved except documented additive fields and quarantine; zero foreign-key violations. Synthetic local D1 only. |
+| Migration preservation regressions | PASS: populated 0001â€“0009 â†’ 0010 and populated 0010 â†’ 0011 cases; historical M1/M2/M3 rows, credentials/ciphertext, audits, jobs, media metadata/bytes preserved except documented additive fields and quarantine; zero foreign-key violations. Synthetic local D1 only. |
 
 Earlier ignored logs under `work/h028-b1-review/` include the pre-remediation nine failures and an earlier test-fixture typecheck error; these are historical, not current failures.
 
@@ -588,7 +598,7 @@ Fresh independent reviewer inspects the complete H028-B1 diff, migration 0011, i
 
 Historical H028-B1-REVIEW NO-GO and Antigravity implementation handoff follow. D031 records local verification but does not itself grant independent approval.
 
-# Current state — H028-B1-REVIEW: NO-GO
+# Current state â€” H028-B1-REVIEW: NO-GO
 
 Date: 2026-10-24 (Asia/Calcutta). Agent: Codex, independent reviewer.
 Branch: `m3-ai-content-studio`. HEAD: `c4729fa4b7a14e2349ee1c1ef9681e20c3a03615` (unchanged).
@@ -596,7 +606,7 @@ Status: Review complete; H028-B1 acceptance remains IN_PROGRESS. **Do not commit
 
 Report: [H028-B1 independent security review](../H028_B1_SECURITY_REVIEW.md). Decision D030 supersedes D029's verification/commit-readiness conclusions, while preserving the approved architecture.
 
-Confirmed findings: F1 HIGH—professional identity fallback/replacement; F2 MEDIUM—basic refresh changes supposed connection generation; F3 MEDIUM—stale failed upgrade clears newer grant; F4 MEDIUM—documented Media_Creator rejected; F5 MEDIUM—incomplete/unreadable credential can appear usable; F6 LOW—mixed malformed permissions silently filtered. Nine failing regressions cover these findings. Ordinary missing-scope, browser/state/CSRF/tenant isolation, disconnect/revocation and transaction rollback checks pass locally.
+Confirmed findings: F1 HIGHâ€”professional identity fallback/replacement; F2 MEDIUMâ€”basic refresh changes supposed connection generation; F3 MEDIUMâ€”stale failed upgrade clears newer grant; F4 MEDIUMâ€”documented Media_Creator rejected; F5 MEDIUMâ€”incomplete/unreadable credential can appear usable; F6 LOWâ€”mixed malformed permissions silently filtered. Nine failing regressions cover these findings. Ordinary missing-scope, browser/state/CSRF/tenant isolation, disconnect/revocation and transaction rollback checks pass locally.
 
 ## Actual independent results
 
@@ -606,7 +616,7 @@ Confirmed findings: F1 HIGH—professional identity fallback/replacement; F2 MED
 - `node scripts/ui-test.mjs`: PASS, 19 checks.
 - `node scripts/smoke-synthetic.mjs`: PASS, modern and legacy local Workers.
 - `npm run staging:prepare`: PASS, inert placeholder dry-run; no deployment.
-- Local 0001–0010 chain plus populated 0009→0010 preservation: PASS. Sixteen table snapshots unchanged, zero foreign-key violations, media bytes preserved. Synthetic data only.
+- Local 0001â€“0010 chain plus populated 0009â†’0010 preservation: PASS. Sixteen table snapshots unchanged, zero foreign-key violations, media bytes preserved. Synthetic data only.
 - `git diff --check`: PASS. Local logs: `work/h028-b1-review/` (ignored, not committed).
 
 ## Reviewer changes and preservation
@@ -617,13 +627,13 @@ No commits, pushes, remote migrations, cloud changes, real Meta requests, reauth
 
 ## Exact next step
 
-Claim **H028-B1-FIX** and correct F1–F6, then **H028-B1-REVERIFY** must independently complete the required checks. Preserve the approved design and document any material clarification for Astra. Integrate purpose-aware browser completion before end-to-end owner consent acceptance. H028-B2 remains blocked until B1 receives GO and the applicable authorization; a future commit or remote operation still needs its separate owner approval.
+Claim **H028-B1-FIX** and correct F1â€“F6, then **H028-B1-REVERIFY** must independently complete the required checks. Preserve the approved design and document any material clarification for Astra. Integrate purpose-aware browser completion before end-to-end owner consent acceptance. H028-B2 remains blocked until B1 receives GO and the applicable authorization; a future commit or remote operation still needs its separate owner approval.
 
 ---
 
 The following is Antigravity's preserved historical implementation handoff. Its readiness and generation/identity claims are qualified by the independent findings above.
 
-# Current state — H028-B1 Instagram Publishing Authorization & Verified Grant Storage
+# Current state â€” H028-B1 Instagram Publishing Authorization & Verified Grant Storage
 
 Date: 2026-10-24 (Asia/Calcutta). Agent: Antigravity (Backend Implementation Engineer).
 Status: H028-B1 implemented and verified locally; ready for owner review. Remote actions and publishing effects remain BLOCKED.
@@ -637,7 +647,7 @@ Remote tracking: up to date with origin/m3-ai-content-studio.
 - **Task 1: Additive Migration 0010 (`migrations/0010_instagram_publishing_grant.sql`):**
   - Table `instagram_publishing_grants`: composite primary key `(organization_id, connection_id)` with `FOREIGN KEY (organization_id, connection_id) REFERENCES instagram_credentials(organization_id, id) ON DELETE CASCADE`. Captures `actor_id`, `state` ('pending', 'verified', 'missing_permission', 'expired', 'revoked', 'identity_unverified'), `granted_scopes`, `account_type` ('BUSINESS', 'CREATOR', 'UNKNOWN'), `publishing_account_id`, `app_scoped_user_id`, `connection_generation`, `version`, `ciphertext`, `expires_at`, `issued_at`, `verified_at`, `provider_version`.
   - Table `instagram_publishing_oauth_transactions`: purpose-bound table with `consent='publishing-v1'`, `purpose='instagram_publish_upgrade'`, `connection_id`, `connection_generation`, browser nonce binding, 10-minute expiry, and single-use enforcement.
-  - Cleanly applies over `0001–0009` without foreign key violations (`PRAGMA foreign_key_check` = 0). Preserves all historical records.
+  - Cleanly applies over `0001â€“0009` without foreign key violations (`PRAGMA foreign_key_check` = 0). Preserves all historical records.
 - **Task 2: Purpose-Specific Authenticated Encryption (`packages/security`):**
   - Parameterized `#aad` in `CredentialCipher`: basic credentials seal under `webc-instagram-v1`; publishing grants seal under `webc-instagram-publish-v1`.
   - Cryptographic domain separation verified: basic ciphertexts cannot be opened with publishing purpose, and publishing ciphertexts cannot be opened with basic purpose.

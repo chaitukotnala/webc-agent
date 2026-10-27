@@ -63,6 +63,7 @@ export function MediaLibrary({ org, canManage, isOwner, api }: MediaLibraryProps
   const [uploadProgress, setUploadProgress] = useState<UploadProgressState | null>(null);
   const [pendingTransform, setPendingTransform] = useState<PendingTransformation | null>(null);
   const [uploadsEnabled, setUploadsEnabled] = useState(true);
+  const [videoUploadsEnabled, setVideoUploadsEnabled] = useState(false);
   const [storageNotice, setStorageNotice] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -78,10 +79,12 @@ export function MediaLibrary({ org, canManage, isOwner, api }: MediaLibraryProps
       const res = await api<{
         assets?: MediaAsset[];
         uploadsEnabled?: boolean;
+        videoUploadsEnabled?: boolean;
         storageStatus?: string;
         storageMessage?: string;
       }>(prefix);
       setAssets(res.assets || []);
+      setVideoUploadsEnabled(res.videoUploadsEnabled === true);
       if (res.uploadsEnabled === false) {
         setUploadsEnabled(false);
         setStorageNotice(res.storageMessage || 'Media upload is disabled in staging until durable storage is configured.');
@@ -403,7 +406,7 @@ export function MediaLibrary({ org, canManage, isOwner, api }: MediaLibraryProps
         EXIF, GPS, and device metadata are stripped automatically upon upload for privacy.
       </p>
 
-      {canManage&&<VideoUpload org={org} api={api} disabled={!uploadsEnabled||uploading} onUploaded={()=>void loadAssets()}/>}
+      {canManage&&videoUploadsEnabled&&<VideoUpload org={org} api={api} disabled={!uploadsEnabled||uploading} onUploaded={()=>void loadAssets()}/>}
       {storageNotice && (
         <div className="notice warning" role="status">
           <strong>Storage notice:</strong> {storageNotice}

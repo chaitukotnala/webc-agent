@@ -390,3 +390,49 @@ test('H026 strict derivative ratio rejects the former 0.79/1.92 tolerance',()=>{
     assert.throws(()=>validateJpeg(bytes));
   }
 });
+
+test('Staging private uploads: expired unconsumed intents release quota without the local-only recovery trigger', async () => {
+  const ctx = await fixture();
+  try {
+    const limits = {assets:3,bytes:6_000_000,pendingPerActor:5,pendingPerOrg:10};
+    const store = new MediaStore(ctx.db,ctx.owner,ctx.storage,ctx.clock,limits);
+    const kept = await store.createIntent(ctx.org);
+    await store.finalizeUpload(ctx.org,kept.id,'kept.jpg',structuralJpeg());
+    for (const name of ['bad-1.jpg','bad-2.jpg']) {
+      const intent = await store.createIntent(ctx.org);
+      await assert.rejects(store.finalizeUpload(ctx.org,intent.id,name,new Uint8Array([1,2,3,4])),status(400));
+    }
+    // Live reservations still count, so rejected uploads cannot be used to bypass quota.
+    await assert.rejects(store.createIntent(ctx.org),status(409));
+    ctx.advance(900_001);
+    const next = await store.createIntent(ctx.org);
+    assert.equal(next.maxBytes,2_000_000);
+    assert.equal(await ctx.db.prepare(`SELECT COUNT(*) AS n FROM media_quota_reservations
+      WHERE organization_id=? AND state='held'`).bind(ctx.org).first('n'),2);
+    // A non-member cannot trigger release or intent creation for another tenant.
+    const outsider = new MediaStore(ctx.db,ctx.other,ctx.storage,ctx.clock,limits);
+    await assert.rejects(outsider.createIntent(ctx.org));
+    assert.equal((await store.listAssets(ctx.org)).length,1);
+  } finally { await ctx.mf.dispose(); }
+});
+
+test('Staging media capability advertises private photo uploads only; video and recovery stay local-only', async () => {
+  const ctx = await fixture();
+  try {
+    const env = {DB:ctx.db,APP_ENV:'staging',MEDIA_STORAGE_MODE:'r2',MEDIA_UPLOADS_ENABLED:'true',MEDIA_BUCKET:ctx.bucket};
+    const path = `https://webc-staging.example.test/api/organizations/${ctx.org}/media`;
+    const listing = await (await handleApiRequest(new Request(path),env,ctx.owner)).json() as Record<string,unknown>;
+    assert.equal(listing.uploadsEnabled,true); assert.equal(listing.videoUploadsEnabled,false);
+    const {MEDIA_UPLOADS_ENABLED:_flag,...unflagged} = env;
+    const disabled = await (await handleApiRequest(new Request(path),unflagged,ctx.owner)).json() as Record<string,unknown>;
+    assert.equal(disabled.uploadsEnabled,false); assert.equal(disabled.videoUploadsEnabled,false);
+    const video = await handleApiRequest(new Request(path+'/intent',{method:'POST',headers:{'content-type':'application/json'},
+      body:JSON.stringify({expectedMime:'video/mp4'})}),env,ctx.owner);
+    assert.equal(video.status,403);
+    assert.equal((await handleApiRequest(new Request(path+'/recover',{method:'POST'}),env,ctx.owner)).status,403);
+    // Another tenant's member cannot list or create intents in this organization.
+    assert.ok([403,404].includes((await handleApiRequest(new Request(path),env,ctx.other)).status));
+    assert.ok([403,404].includes((await handleApiRequest(new Request(path+'/intent',{method:'POST',
+      headers:{'content-type':'application/json'},body:'{}'}),env,ctx.other)).status));
+  } finally { await ctx.mf.dispose(); }
+});
