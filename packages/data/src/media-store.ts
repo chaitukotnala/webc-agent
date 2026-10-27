@@ -1,3 +1,4 @@
+import {inspectPrivateMp4,type VideoMetadata} from './video-validation.ts';
 import type { D1Database } from '@cloudflare/workers-types';
 import { HttpError, type Identity } from '@aiwebc/identity';
 import { validateJpeg, stripJpegMetadata, computeMediaHash, MediaValidationError, MAX_UPLOAD_BYTES } from '@aiwebc/security';
@@ -6,14 +7,14 @@ import { sharedMediaStorage, MediaIntegrityError, type MediaStorageAdapter, type
 export { MemoryMediaStorageAdapter, sharedMediaStorage, type MediaStorageAdapter } from './media-storage.ts';
 
 export interface MediaAssetRecord {
-  id: string; organization_id: string; actor_id: string; filename: string; mime_type: 'image/jpeg';
+  id: string; organization_id: string; actor_id: string; filename: string; mime_type: 'image/jpeg'|'video/mp4'; video?:VideoMetadata;
   byte_size: number; width: number; height: number; aspect_ratio: number; sha256_hash: string;
   storage_key: string; status: 'quarantined' | 'ready' | 'deleted'; created_at: number;
   updated_at: number; deleted_at?: number | null;
 }
 export interface MediaUploadIntent {
   id: string; organization_id: string; actor_id: string; max_bytes: number;
-  expected_mime: 'image/jpeg'; expires_at: number; consumed: number; created_at: number;
+  expected_mime: 'image/jpeg'|'video/mp4'; expires_at: number; consumed: number; created_at: number;
 }
 interface Operation {
   id: string; asset_id: string; intent_id: string | null; actor_id: string; storage_key: string;
@@ -55,7 +56,7 @@ export class MediaStore {
       AND m.status='active' AND u.status='active' AND o.status='active' AND m.role IN (${roles[operation]}))`;
   }
   #sql(query: string, args: unknown[] = []) { return this.#db.prepare(query).bind(...args); }
-  #principal(org: string, role: keyof typeof roles) { return new Store(this.#db, this.#identity).principal(org, role); }
+  #principal(org: string, role: keyof typeof roles) { if(this.#identity.execution&&role!=='read')throw unavailable(); return new Store(this.#db, this.#identity).principal(org, role); }
   #actor() { return 'user:' + this.#identity.subject; }
   async schemaReady(): Promise<boolean> {
     try {
@@ -68,22 +69,29 @@ export class MediaStore {
     return this.#sql(`SELECT * FROM media_object_operations WHERE organization_id=? AND asset_id=?
       AND ${this.#gate('read')}`, [org, assetId, org, this.#identity.subject]).first<Operation>();
   }
-  async createIntent(org: string, maxBytes = MAX_UPLOAD_BYTES) {
+  async #videoReady() {
+    if(this.#storage.kind!=='r2'||!this.#storage.isDurable)throw new HttpError(503,'Private video storage unavailable');
+    try {if(await this.#sql('SELECT version FROM reels_schema WHERE version=1').first())return;}catch{/* Missing migration denies video use. */}
+    throw new HttpError(503,'Private video schema unavailable');
+  }
+  async createIntent(org: string, maxBytes = MAX_UPLOAD_BYTES, expectedMime:'image/jpeg'|'video/mp4'='image/jpeg') {
     await this.#principal(org, 'write');
     if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0 || maxBytes > MAX_UPLOAD_BYTES)
       throw new HttpError(400, 'Invalid maximum byte size (must be 1 to 2,000,000 bytes)');
+    if(!['image/jpeg','video/mp4'].includes(expectedMime))throw new HttpError(400,'Unsupported media format');
+    if(expectedMime==='video/mp4')await this.#videoReady();
     const now = this.#now(), expiresAt = now + 900_000, id = crypto.randomUUID();
     // Reservations cover pending uploads, live assets and recently deleted physical objects.
     const result = await this.#db.batch([
       this.#sql(`INSERT INTO media_upload_intents(organization_id,id,actor_id,max_bytes,expected_mime,expires_at,created_at)
-        SELECT ?,?,?,?,'image/jpeg',?,? WHERE ${this.#gate('write')}
+        SELECT ?,?,?,?,?,?,? WHERE ${this.#gate('write')}
         AND (SELECT COUNT(*) FROM media_quota_reservations WHERE organization_id=? AND state='held') +
           (SELECT COUNT(*) FROM media_object_operations WHERE organization_id=? AND intent_id IS NULL AND state<>'deleted') < ?
         AND (SELECT COALESCE(SUM(bytes),0) FROM media_quota_reservations WHERE organization_id=? AND state='held') +
           (SELECT COALESCE(SUM(byte_size),0) FROM media_object_operations WHERE organization_id=? AND intent_id IS NULL AND state<>'deleted') + ? <= ?
         AND (SELECT COUNT(*) FROM media_upload_intents WHERE organization_id=? AND consumed=0 AND expires_at>?) < ?
         AND (SELECT COUNT(*) FROM media_upload_intents WHERE organization_id=? AND actor_id=? AND consumed=0 AND expires_at>?) < ?`,
-        [org,id,this.#identity.subject,maxBytes,expiresAt,now,org,this.#identity.subject,
+        [org,id,this.#identity.subject,maxBytes,expectedMime,expiresAt,now,org,this.#identity.subject,
           org,org,this.#limits.assets,org,org,maxBytes,this.#limits.bytes,
           org,now,this.#limits.pendingPerOrg,org,this.#identity.subject,now,this.#limits.pendingPerActor]),
       this.#sql(`INSERT INTO media_quota_reservations(organization_id,intent_id,bytes,state,created_at)
@@ -94,7 +102,7 @@ export class MediaStore {
         [org,crypto.randomUUID(),this.#identity.subject,id,now,org,id])
     ]);
     if (!result[0]?.meta.changes) throw new HttpError(409, 'Upload intent unavailable or media quota reached');
-    return { id, expiresAt, maxBytes, expectedMime: 'image/jpeg' as const };
+    return { id, expiresAt, maxBytes, expectedMime };
   }
 
   async finalizeUpload(org: string, intentId: string, filename: string, rawBytes: Uint8Array): Promise<MediaAssetRecord> {
@@ -102,14 +110,15 @@ export class MediaStore {
     const intent = await this.#sql(`SELECT * FROM media_upload_intents WHERE organization_id=? AND id=? AND actor_id=?
       AND ${this.#gate('write')}`, [org,intentId,this.#identity.subject,org,this.#identity.subject]).first<MediaUploadIntent>();
     if (!intent) throw new HttpError(409, 'Upload intent unavailable');
+    if(intent.expected_mime==='video/mp4')await this.#videoReady();
     if (rawBytes.length > MAX_UPLOAD_BYTES || rawBytes.length > intent.max_bytes) throw new HttpError(400, 'Upload exceeds byte limit');
-    let validation;
-    try { validation = validateJpeg(rawBytes); }
+    let validation; let video:VideoMetadata|undefined;
+    try { if(intent.expected_mime==='video/mp4'){video=inspectPrivateMp4(rawBytes);validation={width:video.width,height:video.height,aspectRatio:video.width/video.height};}else validation = validateJpeg(rawBytes); }
     catch (error) {
       if (error instanceof MediaValidationError) throw new HttpError(400, error.message);
       throw error;
     }
-    const bytes = stripJpegMetadata(rawBytes);
+    const bytes = video ? rawBytes : stripJpegMetadata(rawBytes);
     const hash = await computeMediaHash(bytes);
     const cleanName = filename.trim().slice(0,100).replace(/[^a-zA-Z0-9._-]/g,'_') || 'image.jpg';
     const fingerprint = await computeMediaHash(new TextEncoder().encode(JSON.stringify([hash,bytes.length,cleanName])));
@@ -119,20 +128,21 @@ export class MediaStore {
       if (intent.consumed || intent.expires_at <= this.#now()) throw new HttpError(409, 'Upload intent expired or consumed');
       const id = crypto.randomUUID(), opId = crypto.randomUUID(), now = this.#now();
       const tenantKey = await computeMediaHash(new TextEncoder().encode(org));
-      const key = `media/v1/${tenantKey}/${id}/${opId}/${hash}.jpg`;
+      const key = `media/v1/${tenantKey}/${id}/${opId}/${hash}.${video?'mp4':'jpg'}`;
       await this.#db.batch([
         this.#sql(`INSERT INTO media_assets(organization_id,id,actor_id,filename,mime_type,byte_size,width,height,aspect_ratio,
           sha256_hash,storage_key,status,created_at,updated_at)
-          SELECT ?,?,?,?,'image/jpeg',?,?,?,?,?,?,'quarantined',?,? WHERE ${this.#gate('write')}
+          SELECT ?,?,?,?,?,?,?,?,?,?,?,'quarantined',?,? WHERE ${this.#gate('write')}
           AND EXISTS(SELECT 1 FROM media_upload_intents i JOIN media_quota_reservations r
             ON r.organization_id=i.organization_id AND r.intent_id=i.id WHERE i.organization_id=? AND i.id=?
             AND i.actor_id=? AND i.consumed=0 AND i.expires_at>? AND r.state='held')`,
-          [org,id,this.#identity.subject,cleanName,bytes.length,validation.width,validation.height,validation.aspectRatio,hash,key,
+          [org,id,this.#identity.subject,cleanName,intent.expected_mime,bytes.length,validation.width,validation.height,validation.aspectRatio,hash,key,
             now,now,org,this.#identity.subject,org,intentId,this.#identity.subject,now]),
         this.#sql(`INSERT INTO media_object_operations(organization_id,id,asset_id,intent_id,actor_id,storage_key,sha256_hash,
           byte_size,fingerprint,state,last_actor,created_at,updated_at)
           SELECT ?,?,?,?,?,?,?,?,?,'reserved',?,?,? WHERE EXISTS(SELECT 1 FROM media_assets WHERE organization_id=? AND id=?)`,
           [org,opId,id,intentId,this.#identity.subject,key,hash,bytes.length,fingerprint,this.#actor(),now,now,org,id]),
+        ...(video?[this.#sql('INSERT INTO video_properties(organization_id,asset_id,metadata) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM media_assets WHERE organization_id=? AND id=?)',[org,id,JSON.stringify(video),org,id])]:[]),
         this.#sql(`UPDATE media_upload_intents SET consumed=1 WHERE organization_id=? AND id=?
           AND EXISTS(SELECT 1 FROM media_object_operations WHERE organization_id=? AND id=?)`, [org,intentId,org,opId])
       ]);
@@ -206,11 +216,20 @@ export class MediaStore {
       ON p.organization_id=a.organization_id AND p.asset_id=a.id WHERE a.organization_id=? AND a.id=?
       AND a.status='ready' AND p.state='ready' AND ${this.#gate('read')}`, [org,id,org,this.#identity.subject]).first<MediaAssetRecord>();
     if (!asset) throw unavailable();
+    if(asset.mime_type==='video/mp4'){
+      await this.#videoReady();
+      const evidence=await this.#sql("SELECT metadata FROM video_properties WHERE organization_id=? AND asset_id=? AND verification_state='unverified' AND verifier='mp4-structure-v1'",[org,id]).first<{metadata:string}>();
+      if(!evidence)throw unavailable();asset.video=JSON.parse(evidence.metadata) as VideoMetadata;
+    }
     return asset;
   }
   async getAsset(org: string, id: string): Promise<MediaAssetRecord> { return (await this.readAssetBytes(org,id)).asset; }
   async readAssetBytes(org: string, id: string): Promise<{ asset: MediaAssetRecord; bytes: Uint8Array }> {
     await this.#principal(org,'read');
+    const scope=this.#identity.execution;
+    if(scope&&!await this.#sql(`SELECT 1 FROM publishing_scheduler_runs r JOIN photo_jobs j ON j.organization_id=r.organization_id AND j.id=r.job_id
+      JOIN media_references p ON p.organization_id=j.organization_id AND p.reference_id=j.id AND p.reference_type='job'
+      WHERE r.id=? AND r.organization_id=? AND r.job_id=? AND r.owner_id=? AND r.expires_at>? AND r.finished_at IS NULL AND p.asset_id=?`,[scope.runId,org,scope.jobId,this.#identity.subject,this.#now(),id]).first())throw unavailable();
     const asset = await this.#metadata(org,id);
     let bytes: Uint8Array | null;
     try { bytes = await this.#storage.readVerified(object(asset)); }
@@ -221,6 +240,9 @@ export class MediaStore {
     if (!bytes) {
       await this.#invalidate(org,id,'missing');
       throw new HttpError(404,'Media binary content unavailable (storage uninitialized or restarted)');
+    }
+    if(asset.mime_type==='video/mp4'&&JSON.stringify(inspectPrivateMp4(bytes))!==JSON.stringify(asset.video)){
+      await this.#invalidate(org,id,'corrupt');throw new HttpError(409,'Video evidence mismatch');
     }
     // Authorization and deletion are checked again after the storage await.
     await this.#metadata(org,id);
@@ -237,6 +259,7 @@ export class MediaStore {
     ]);
   }
   async listAssets(org: string): Promise<MediaAssetRecord[]> {
+    if(this.#identity.execution)throw unavailable();
     await this.#principal(org,'read');
     const rows = await this.#sql(`SELECT id FROM media_assets WHERE organization_id=? AND status='ready'
       AND ${this.#gate('read')} ORDER BY created_at DESC LIMIT 50`, [org,org,this.#identity.subject]).all<{ id: string }>();
@@ -351,7 +374,8 @@ export class MediaStore {
       try {
         const bytes = await this.#storage.readVerified(object(op));
         if (bytes) {
-          validateJpeg(bytes);
+          const type=await this.#sql('SELECT mime_type FROM media_assets WHERE organization_id=? AND id=?',[org,op.asset_id]).first<string>('mime_type');
+          if(type==='video/mp4')inspectPrivateMp4(bytes);else validateJpeg(bytes);
           if (!await this.#finish(org,op,token)) await this.#recordFailure(org,op,token,'uncertain','finalize_blocked');
         } else await this.#recordFailure(org,op,token,'uncertain','object_not_observed');
       } catch (error) {

@@ -1145,3 +1145,12 @@ footer { margin-top: 58px; border-top: 1px solid var(--line); padding-top: 18px;
   .publishing-modal .history-job-row { flex-wrap: wrap; }
   .publishing-modal .history-job-row>div { min-width: 0; max-width: 100%; }
 }
+
+/* D6 bounded private portrait preview */
+.reel-preview{display:block;width:min(100%,240px);max-height:420px;aspect-ratio:9/16;object-fit:contain;background:#111;border-radius:12px;}
+.video-upload{min-width:0;margin-block:1rem;}
+.video-upload input{max-width:100%;min-height:44px;}
+.selected-asset-card:has(.reel-preview){flex-wrap:wrap;}
+.publishing-modal .field-label,.publishing-asset-selector{min-width:0;}
+.publishing-asset-selector select{min-width:0;max-width:100%;}
+.selected-asset-meta{overflow-wrap:anywhere;}

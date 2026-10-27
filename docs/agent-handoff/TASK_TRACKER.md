@@ -1,5 +1,18 @@
 # Task tracker
 
+## D6 final verification — 2026-10-27
+
+Checkpoint: D6-VERIFY. Branch `m3-ai-content-studio`; HEAD `48320a2`; implementation uncommitted; no staged changes.
+
+| ID | Status | Evidence / next acceptance |
+| --- | --- | --- |
+| D6-REELS | DONE (developer verification) | Private bounded MP4/Reels workflow is implemented. Focused Reels + D4 scheduler 26/26; R2 durability 17/17; full check 296/296; browser 26/26; integrated Studio 13/13; smoke, staging dry-run and diff check PASS. Populated 0019→0020 snapshot/FK/media-pin migration test passes. See `../M3_D6_REELS_IMPLEMENTATION_REPORT.md`. |
+| D6-VERIFY | DONE | Exact final verification recorded in CURRENT_STATE and the D6 report. No product changes were needed. No real Meta calls, remote changes or deployment. |
+| D6-INDEPENDENT-QA | NOT_STARTED | Fresh independent review of parser limits/unverified trust boundary, migration 0020, R2-only guard, scheduler scope, pins/uncertain outcomes, approval binding, UI and Meta-call isolation. Developer passes are not independent acceptance. |
+| D6-LIVE-ACTIVATION | BLOCKED | Trusted video decoder/privacy pipeline, separately reviewed delivery capabilities/ranges, H031 prerequisites, current Instagram Login grant/app/account acceptance, operational budgets and explicit owner approval. No live transport, public R2 or deployed Cron. |
+
+Historical task records below are retained for context; this D6 checkpoint supersedes their “final checks pending” descriptions.
+
 ## M3 local integration completion — 2026-10-26
 
 Current HEAD observed on continuation: `6918515` (created outside this run; preserved). The implementation is developer-verified; independent QA remains next. [Report and owner-run instructions](../M3_LOCAL_INTEGRATION_FIX.md). Historical baseline/status descriptions below are retained for context.
@@ -332,6 +345,14 @@ Historical DONE media rows describe local foundations, not durable/publishing ac
 | --- | --- | --- |
 | D4-SCHEDULER | DONE | Developer local mock scope on 6cb7fe5: persisted service delegation, bounded scheduled handler, existing leases/recovery and explicit scope denials. Focused 4/4; final check 274/274; integrated future-due Worker journey passes. See M3_D4_SCHEDULER_IMPLEMENTATION_REPORT.md. No deployed Cron/live provider. |
 | D5-CAROUSEL | DONE | Developer mock scope: ordered 2-10 JPEG selection/preview/consent, all-image pins and durable child/parent progress. Final check 274/274 (11 D5), browser 26/26, integrated Studio 11/11, migration/crash supplement 2/2, smoke/staging/diff PASS. See M3_D5_CAROUSEL_IMPLEMENTATION_REPORT.md. |
-
 | D4-D5-INDEPENDENT-QA | NOT_STARTED | Reproduce final 274 tests, browser/integrated journey, scoped delegation and all-image fences, trigger ordering/migration preservation, crash uncertainty, rollout/rollback, retry fairness and realistic scheduling throughput. No live provider acceptance is inferred. |
 | D4-D5-LIVE-ACTIVATION | BLOCKED | Trusted JPEG/sRGB, H031/D3/D4/D5 security review, OAuth acceptance and explicit owner approval remain required. No deployed Cron configuration or real carousel transport. Review per-child media capability design, budgets and operational reconciliation first. |
+
+## D6 Reels (2026-10-26)
+
+| ID | Status | Scope / acceptance |
+| --- | --- | --- |
+| D6-REELS | DONE (developer verification) | Implemented on 48320a2: bounded R2-only MP4, explicit unverified metadata, version-3 owner approval, shared mock dispatcher/scheduler, private playback and caption UI. Final focused Reels + D4 scheduler 26/26; R2 durability 17/17; full check 296/296; browser 26/26; integrated Studio 13/13; smoke/staging/diff PASS. See M3_D6_REELS_IMPLEMENTATION_REPORT.md. |
+| D6-VERIFY | DONE | 2026-10-27 final verification: populated migration, R2 guard, scheduler restrictions, video pins and zero real Meta calls verified through synthetic tests. No product fix required. |
+| D6-INDEPENDENT-QA | NOT_STARTED | Reproduce final checks; inspect parser resource bounds/unverified boundary, 0020 populated preservation, exact approvals, scoped service access, upload/provider uncertainty, pins and mobile journey. Developer evidence is not independent acceptance. |
+| D6-LIVE-ACTIVATION | BLOCKED | Trusted video decoder/transcoder and privacy pipeline, separately reviewed video capabilities/ranges, H031 prerequisites, current Instagram Login grant/app/account acceptance, operational budgets and explicit owner approval. No live transport, public R2 or deployed Cron. |

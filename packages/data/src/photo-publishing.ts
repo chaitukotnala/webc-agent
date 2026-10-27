@@ -1,3 +1,4 @@
+import type {VideoMetadata} from './video-validation.ts';
 import type {D1Database} from '@cloudflare/workers-types';
 import {HttpError,type Identity} from '@aiwebc/identity';
 import {CredentialCipher,hashInstagramUserId,INSTAGRAM_PUBLISHING_CIPHER_PURPOSE} from '@aiwebc/security';
@@ -7,10 +8,10 @@ import {MediaStore} from './media-store.ts';
 
 const day=86_400_000;
 const conflict=()=>new HttpError(409,'Photo approval unavailable or changed; review again');
-export interface PhotoInput {draftId:string;connectionId:string;assetId:string;assetIds?:string[];scheduledUtc:string|null;timeZone:string;localTime?:string}
-export interface PhotoManifest {schemaVersion:1|2;kind:'PHOTO'|'CAROUSEL';ownerId?:string;items?:{assetId:string;assetSha256:string}[];organizationId:string;draftId:string;draftVersion:number;
+export interface PhotoInput {kind?:'REEL';draftId:string;connectionId:string;assetId:string;assetIds?:string[];scheduledUtc:string|null;timeZone:string;localTime?:string}
+export interface PhotoManifest {schemaVersion:1|2|3;kind:'PHOTO'|'CAROUSEL'|'REEL';video?:VideoMetadata;ownerId?:string;items?:{assetId:string;assetSha256:string}[];organizationId:string;draftId:string;draftVersion:number;
   connectionId:string;connectionGeneration:number;publishingAccountId:string;grantVersion:number;
-  assetId:string;assetSha256:string;caption:string;scheduledUtc:string|null;timeZone:string;consentVersion:'photo-publish-v1'|'carousel-publish-v1'}
+  assetId:string;assetSha256:string;caption:string;scheduledUtc:string|null;timeZone:string;consentVersion:'photo-publish-v1'|'carousel-publish-v1'|'reel-publish-v1'}
 export async function photoDigest(value:unknown):Promise<string> {
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value)))),x=>x.toString(16).padStart(2,'0')).join('');
 }
@@ -85,6 +86,8 @@ export class PhotoPublishingStore {
   private async prepare(org:string,input:PhotoInput,dispatch=false) {
     await this.owner(org);
     if(!input || typeof input!=='object' || [input.draftId,input.connectionId,input.assetId].some(x=>typeof x!=='string'||!x||x.length>200) || typeof input.timeZone!=='string') throw new HttpError(400,'Invalid photo preview');
+    if(input.kind!==undefined&&input.kind!=='REEL'||input.kind==='REEL'&&input.assetIds!==undefined)throw new HttpError(400,'Invalid Reel input');
+    if(input.kind==='REEL'&&!await this.sql('SELECT version FROM reels_schema WHERE version=1').first())throw new HttpError(503,'Reels schema unavailable');
     if(input.assetIds!==undefined&&(!Array.isArray(input.assetIds)||input.assetIds.length<2||input.assetIds.length>10||
       new Set(input.assetIds).size!==input.assetIds.length||input.assetIds[0]!==input.assetId||input.assetIds.some(x=>typeof x!=='string'||!x||x.length>200)))throw new HttpError(400,'Carousel requires 2-10 distinct ordered images');
     if(input.assetIds&&!await this.sql('SELECT version FROM carousel_schema WHERE version=1').first())throw new HttpError(503,'Carousel schema unavailable');
@@ -92,13 +95,17 @@ export class PhotoPublishingStore {
       dispatch&&input.scheduledUtc!==null?Math.min(this.now(),Date.parse(input.scheduledUtc)):this.now());
     const draft=await new Store(this.db,this.identity).draft(org,input.draftId);
     const asset=await this.media.getAsset(org,input.assetId);
-    if(asset.aspect_ratio<0.8 || asset.aspect_ratio>1.91 || asset.byte_size>2_000_000) throw conflict();
+    if(asset.byte_size>2_000_000)throw conflict();
+    if(input.kind==='REEL'){
+      if(asset.mime_type!=='video/mp4'||!asset.video||asset.video.verification!=='unverified')throw conflict();
+    }else if(asset.mime_type!=='image/jpeg'||asset.aspect_ratio<0.8||asset.aspect_ratio>1.91)throw conflict();
     const grant=await this.proof(org,input.connectionId);
     const caption=draft.body.replace(/\r\n?/g,'\n').normalize('NFC');
     if([...caption].length>2200 || (caption.match(/#[\p{L}\p{N}_]+/gu)?.length??0)>30) throw new HttpError(400,'Caption exceeds supported limits');
     const manifest:PhotoManifest={schemaVersion:1,kind:'PHOTO',organizationId:org,draftId:draft.id,draftVersion:draft.version,
       connectionId:input.connectionId,connectionGeneration:grant.connection_generation,publishingAccountId:grant.publishing_account_id!,grantVersion:grant.version,
       assetId:asset.id,assetSha256:asset.sha256_hash,caption,scheduledUtc:schedule.utc,timeZone:schedule.timeZone,consentVersion:'photo-publish-v1'};
+    if(input.kind==='REEL'){manifest.schemaVersion=3;manifest.kind='REEL';manifest.ownerId=this.identity.subject;manifest.video=asset.video!;manifest.consentVersion='reel-publish-v1';}
     if(input.assetIds){
       const items=[];
       for(const id of input.assetIds){const child=await this.media.getAsset(org,id);
@@ -128,6 +135,10 @@ export class PhotoPublishingStore {
       WHERE a.organization_id=? AND a.id=? AND a.sha256_hash=? AND a.status='ready' AND op.state='ready')`;
       result.args.push(m.organizationId,item.assetId,item.assetSha256);}
     const scope=this.identity.execution;
+    if(m.kind==='REEL'){
+      result.query+=" AND EXISTS(SELECT 1 FROM video_properties WHERE organization_id=? AND asset_id=? AND metadata=? AND verification_state='unverified' AND verifier='mp4-structure-v1')";
+      result.args.push(m.organizationId,m.assetId,JSON.stringify(m.video));
+    }
     if(scope){result.query+=' AND EXISTS(SELECT 1 FROM publishing_scheduler_runs WHERE id=? AND organization_id=? AND job_id=? AND owner_id=? AND expires_at>? AND finished_at IS NULL)';
       result.args.push(scope.runId,m.organizationId,scope.jobId,this.identity.subject,this.now());}
     return result;
@@ -152,7 +163,7 @@ export class PhotoPublishingStore {
       [org,id,this.identity.subject,this.now(),this.now()]).first<{manifest:string;digest:string;actor_id:string}>();
     if(!row)throw conflict();
     const m=JSON.parse(row.manifest) as PhotoManifest;
-    const p=await this.prepare(org,{draftId:m.draftId,connectionId:m.connectionId,assetId:m.assetId,...(m.kind==='CAROUSEL'?{assetIds:m.items?.map(x=>x.assetId)??[]}:{}),scheduledUtc:m.scheduledUtc,timeZone:m.timeZone},true);
+    const p=await this.prepare(org,{draftId:m.draftId,connectionId:m.connectionId,assetId:m.assetId,...(m.kind==='REEL'?{kind:'REEL' as const}:{}),...(m.kind==='CAROUSEL'?{assetIds:m.items?.map(x=>x.assetId)??[]}:{}),scheduledUtc:m.scheduledUtc,timeZone:m.timeZone},true);
     if(p.digest!==row.digest||await photoDigest(m)!==row.digest)throw conflict();
     if(m.kind==='CAROUSEL'){
       const items=await this.sql('SELECT asset_id,asset_hash FROM carousel_approval_assets WHERE organization_id=? AND approval_id=(SELECT approval_id FROM photo_jobs WHERE organization_id=? AND id=?) ORDER BY ordinal',[org,org,id]).all<{asset_id:string;asset_hash:string}>();
@@ -169,7 +180,7 @@ export class PhotoPublishingStore {
   }
   async approve(org:string,input:PhotoInput,digest:string,consent:unknown) {
     if(this.identity.execution)throw conflict();
-    if(consent!==(input.assetIds?'carousel-publish-v1':'photo-publish-v1')) throw new HttpError(400,'Explicit photo publishing consent required');
+    if(consent!==(input.kind==='REEL'?'reel-publish-v1':input.assetIds?'carousel-publish-v1':'photo-publish-v1')) throw new HttpError(400,'Explicit photo publishing consent required');
     const p=await this.prepare(org,input);if(digest!==p.digest) throw conflict();
     const m=p.manifest,id=crypto.randomUUID(),now=this.now(),expires=(p.dueAt??now)+900_000,f=this.fence(p);
     const result=await this.db.batch([
@@ -203,7 +214,7 @@ export class PhotoPublishingStore {
     const approval=await this.approval(org,id);
     if(approval.state!=='active' || approval.actor_id!==this.identity.subject || approval.expires_at<=this.now() || approval.digest!==digest) throw conflict();
     const m=JSON.parse(approval.manifest) as PhotoManifest;
-    const p=await this.prepare(org,{draftId:m.draftId,connectionId:m.connectionId,assetId:m.assetId,...(m.kind==='CAROUSEL'?{assetIds:m.items?.map(x=>x.assetId)??[]}:{}),scheduledUtc:m.scheduledUtc,timeZone:m.timeZone});
+    const p=await this.prepare(org,{draftId:m.draftId,connectionId:m.connectionId,assetId:m.assetId,...(m.kind==='REEL'?{kind:'REEL' as const}:{}),...(m.kind==='CAROUSEL'?{assetIds:m.items?.map(x=>x.assetId)??[]}:{}),scheduledUtc:m.scheduledUtc,timeZone:m.timeZone});
     if(p.digest!==digest) throw conflict();
     const f=this.fence(p),jobId=crypto.randomUUID(),now=this.now();
     const result=await this.db.batch([

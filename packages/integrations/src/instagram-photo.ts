@@ -4,6 +4,10 @@ export interface PhotoContext {accountId:string;accessToken:string;dispatchLease
 export type ContainerState='IN_PROGRESS'|'FINISHED'|'ERROR'|'EXPIRED'|'PUBLISHED';
 export interface PhotoProvider {
   readonly mode:'mock'|'meta';
+  readonly reel?:{
+    create(c:PhotoContext,input:{assetId:string;assetHash:string;caption:string;mediaType:'REELS';shareToFeed:false}):Promise<PhotoOutcome<{containerId:string}>>;
+    verify(c:PhotoContext,id:string):Promise<PhotoOutcome<{mediaId:string;accountId:string}>>;
+  };
   readonly carousel?:{
     createChild(c:PhotoContext,input:{assetId:string;assetHash:string;ordinal:number}):Promise<PhotoOutcome<{containerId:string}>>;
     createParent(c:PhotoContext,input:{children:string[];caption:string}):Promise<PhotoOutcome<{containerId:string}>>;

@@ -181,8 +181,8 @@ async function handleRequest(request: Request, env: Env, verifier:TrustedJpegVer
       /\/api\/organizations\/[^/]+\/media\/upload(?:\/|$)/.test(url.pathname);
 
     if (isBinaryMediaUpload) {
-      if (request.headers.get('content-type')?.split(';')[0]?.trim() !== 'image/jpeg') {
-        return routeError({ error: 'JPEG image required' }, 415);
+      if (!['image/jpeg','video/mp4'].includes(request.headers.get('content-type')?.split(';')[0]?.trim() ?? '')) {
+        return routeError({ error: 'JPEG image or local MP4 required' }, 415);
       }
     } else {
       if (request.method !== 'GET' &&

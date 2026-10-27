@@ -36,7 +36,8 @@ export class R2MediaStorageAdapter implements DurableMediaStorage {
       const result = await this.#bounded(this.#bucket.put(object.key, copy, {
         onlyIf: { etagDoesNotMatch: '*' }, sha256: object.sha256,
         customMetadata: { sha256: object.sha256 },
-        httpMetadata: { contentType: 'image/jpeg', cacheControl: 'private, no-store' }
+        // Object storage is content-neutral; only the authenticated asset route assigns a media MIME.
+        httpMetadata: { contentType: 'application/octet-stream', cacheControl: 'private, no-store' }
       }));
       const stored = result ? receipt(result) : await this.stat(object.key);
       if (!stored) return { kind: 'unknown' };

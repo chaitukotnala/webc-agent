@@ -68,7 +68,10 @@ export class InstagramStore {
   readonly #db: D1Database;
   readonly #identity: Identity;
   constructor(db: D1Database, identity: Identity) { this.#db = db; this.#identity = identity; }
-  #sql(sql: string, values: unknown[]): D1PreparedStatement { return this.#db.prepare(sql).bind(...values); }
+  #sql(sql: string, values: unknown[]): D1PreparedStatement {
+    if(this.#identity.execution && !/^\s*SELECT\b/i.test(sql))throw unavailable();
+    return this.#db.prepare(sql).bind(...values);
+  }
   #gate(): string {
     return `EXISTS(SELECT 1 FROM organization_memberships m JOIN users u ON u.id=m.user_id
       JOIN organizations o ON o.id=m.organization_id WHERE m.organization_id=? AND m.user_id=?
@@ -84,6 +87,7 @@ export class InstagramStore {
       SELECT ?,?,?,?,? WHERE changes()=1`, [org, crypto.randomUUID(), this.#identity.subject, action, resource]);
   }
   async authorize(org: string): Promise<void> {
+    if(this.#identity.execution&&this.#identity.execution.organizationId!==org)throw unavailable();
     const row = await this.#sql(`SELECT 1 WHERE ${this.#gate()}`, [org, this.#identity.subject]).first();
     if (!row) throw unavailable();
   }
@@ -133,6 +137,7 @@ export class InstagramStore {
     if (!result[0]?.meta.changes) throw unavailable();
   }
   async credential(org: string, id: string, now: number): Promise<StoredInstagram> {
+    if(this.#identity.execution)throw unavailable();
     const row = await this.#sql(`SELECT id,ciphertext,expires_at FROM instagram_credentials
       WHERE organization_id=? AND id=? AND expires_at>? AND consent='profile-v1'
       AND scope='instagram_business_basic' AND ${this.#gate()}`,
@@ -141,6 +146,7 @@ export class InstagramStore {
     return row;
   }
   async connections(org: string, now: number): Promise<InstagramLifecycle[]> {
+    if(this.#identity.execution)throw unavailable();
     await this.authorize(org);
     const result = await this.#sql(`SELECT id,token_kind,issued_at,expires_at,refresh_lease_until FROM instagram_credentials
       WHERE organization_id=? AND consent='profile-v1' AND scope='instagram_business_basic' AND ${this.#gate()}
@@ -158,6 +164,7 @@ export class InstagramStore {
     });
   }
   async lifecycle(org: string, id: string, now: number): Promise<InstagramLifecycle> {
+    if(this.#identity.execution)throw unavailable();
     const row = await this.#sql(`SELECT id,token_kind,issued_at,expires_at,refresh_lease_until FROM instagram_credentials
       WHERE organization_id=? AND id=? AND consent='profile-v1' AND scope='instagram_business_basic' AND ${this.#gate()}`,
       [org, id, org, this.#identity.subject]).first<{ id: string; token_kind: 'short' | 'long'; issued_at: number | null;
@@ -374,6 +381,11 @@ export class InstagramStore {
   async publishingCapability(org: string, connectionId: string, now: number,
     verifyCredential?: (grant: InstagramPublishingGrantRecord, expectedUserHash: string) => Promise<boolean>): Promise<InstagramPublishingCapability> {
     await this.authorize(org);
+    const scope=this.#identity.execution;
+    if(scope&&!await this.#sql(`SELECT 1 FROM publishing_scheduler_runs r JOIN photo_jobs j ON j.organization_id=r.organization_id AND j.id=r.job_id
+      JOIN photo_approvals a ON a.organization_id=j.organization_id AND a.id=j.approval_id
+      WHERE r.id=? AND r.organization_id=? AND r.job_id=? AND r.owner_id=? AND r.expires_at>? AND r.finished_at IS NULL AND a.connection_id=?`,
+      [scope.runId,org,scope.jobId,this.#identity.subject,now,connectionId]).first())throw unavailable();
     const columns = await this.#db.prepare('PRAGMA table_info(instagram_credentials)').all<{name:string}>();
     if (!columns.results.some(column => column.name === 'connection_generation')) {
       await this.credential(org, connectionId, now);

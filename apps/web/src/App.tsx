@@ -134,7 +134,7 @@ function Workspace() {
       setExpired(true);
       throw new Error('Your sign-in session has expired. Sign in again to continue.');
     }
-    if(response.ok && headers.get('accept')==='image/jpeg')return await response.blob() as T;
+    if(response.ok && ['image/jpeg','video/mp4'].includes(headers.get('accept')??''))return await response.blob() as T;
     const data = await response.json() as T & { error?: string };
     if (!response.ok) throw new Error(data.error || 'The request could not be completed.');
     return data;

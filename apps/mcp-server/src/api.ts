@@ -134,7 +134,7 @@ export async function handleApiRequest(
       if(path.length===7 && action==='approvals' && path[6]==='recover' && Object.keys(input).length===0)
         return json(await photo.expireApprovals(organizationId));
       if(path.length===6 && (action==='previews'||action==='approvals')) {
-        const allowed=['draftId','connectionId','assetId','assetIds','scheduledUtc','timeZone','localTime',...(action==='approvals'?['digest','consent']:[])];
+        const allowed=['kind','draftId','connectionId','assetId','assetIds','scheduledUtc','timeZone','localTime',...(action==='approvals'?['digest','consent']:[])];
         if(Object.keys(input).some(key=>!allowed.includes(key))) throw new HttpError(400,'Invalid photo request');
         const selection=input as unknown as PhotoInput;
         if(action==='previews') return json(await photo.preview(organizationId,selection));

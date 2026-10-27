@@ -43,11 +43,13 @@ export class Store {
     return this.#db.prepare(sql).bind(...values);
   }
   async registerSelf(): Promise<void> {
+    if(this.#identity.execution)throw unavailable();
     await this.#statement('INSERT INTO users(id) VALUES (?) ON CONFLICT(id) DO NOTHING', [this.#identity.subject]).run();
     const user = await this.#statement("SELECT id FROM users WHERE id=? AND status='active'", [this.#identity.subject]).first();
     if (!user) throw new HttpError(403, 'Account unavailable');
   }
   async organizations(): Promise<Organization[]> {
+    if(this.#identity.execution)throw unavailable();
     const { results } = await this.#statement(`SELECT o.id,o.name,m.role FROM organizations o
       JOIN organization_memberships m ON m.organization_id=o.id JOIN users u ON u.id=m.user_id
       WHERE m.user_id=? AND m.status='active' AND u.status='active' AND o.status='active' ORDER BY o.name LIMIT 100`,
@@ -69,6 +71,7 @@ export class Store {
       SELECT ?,?,?,?,? WHERE changes()=1`, [org, crypto.randomUUID(), this.#identity.subject, action, resource]);
   }
   async createOrganization(name: string): Promise<Organization> {
+    if(this.#identity.execution)throw unavailable();
     name = requireName(name);
     const id = crypto.randomUUID();
     const subject = this.#identity.subject;
@@ -84,6 +87,7 @@ export class Store {
     return { id, name, role: 'owner' };
   }
   async drafts(org: string): Promise<Draft[]> {
+    if(this.#identity.execution)throw unavailable();
     await this.principal(org);
     const result = await this.#statement(`SELECT id,title,body,provider,status,version,created_at,updated_at
       FROM content_drafts WHERE organization_id=? AND ${this.#gate('read')}
@@ -91,6 +95,10 @@ export class Store {
     return result.results;
   }
   async draft(org: string, id: string): Promise<Draft> {
+    const scope=this.#identity.execution;
+    if(scope&&!await this.#statement(`SELECT 1 FROM publishing_scheduler_runs r JOIN photo_jobs j ON j.organization_id=r.organization_id AND j.id=r.job_id
+      JOIN photo_approvals a ON a.organization_id=j.organization_id AND a.id=j.approval_id WHERE r.id=? AND r.organization_id=? AND r.job_id=?
+      AND r.owner_id=? AND r.finished_at IS NULL AND a.draft_id=?`,[scope.runId,org,scope.jobId,this.#identity.subject,id]).first())throw unavailable();
     await this.principal(org);
     const row = await this.#statement(`SELECT id,title,body,provider,status,version,created_at,updated_at
       FROM content_drafts WHERE organization_id=? AND id=? AND ${this.#gate('read')}`,
@@ -99,6 +107,7 @@ export class Store {
     return row;
   }
   async createDraft(org: string, input: DraftInput): Promise<Draft> {
+    if(this.#identity.execution)throw unavailable();
     await this.principal(org, 'write');
     input = requireDraft(input);
     const id = crypto.randomUUID();
@@ -112,6 +121,7 @@ export class Store {
     return this.draft(org, id);
   }
   async updateDraft(org: string, id: string, input: DraftInput, version: number): Promise<Draft> {
+    if(this.#identity.execution)throw unavailable();
     await this.principal(org, 'write');
     input = requireDraft(input);
     if (!Number.isSafeInteger(version) || version < 1) throw new HttpError(400, 'Invalid draft version');
@@ -126,6 +136,7 @@ export class Store {
     return this.draft(org, id);
   }
   async deleteDraft(org: string, id: string, version: number): Promise<void> {
+    if(this.#identity.execution)throw unavailable();
     await this.principal(org, 'write');
     if (!Number.isSafeInteger(version) || version < 1) throw new HttpError(400, 'Invalid draft version');
     const result = await this.#db.batch([
@@ -136,6 +147,7 @@ export class Store {
     if (!result[0]?.meta.changes) throw unavailable();
   }
   async members(org: string) {
+    if(this.#identity.execution)throw unavailable();
     await this.principal(org, 'manage');
     const result = await this.#statement(`SELECT user_id,role,status FROM organization_memberships
       WHERE organization_id=? AND ${this.#gate('manage')} ORDER BY user_id LIMIT 100`,
@@ -143,6 +155,7 @@ export class Store {
     return result.results;
   }
   async setMember(org: string, user: string, role: Role): Promise<void> {
+    if(this.#identity.execution)throw unavailable();
     await this.principal(org, 'manage');
     if (!user.startsWith('user_') || !['owner', 'admin', 'member'].includes(role))
       throw new HttpError(400, 'Invalid membership');
@@ -160,6 +173,7 @@ export class Store {
     if (!result[0]?.meta.changes) throw unavailable();
   }
   async removeMember(org: string, user: string): Promise<void> {
+    if(this.#identity.execution)throw unavailable();
     await this.principal(org, 'manage');
     const result = await this.#db.batch([
       this.#statement(`UPDATE organization_memberships SET status='removed'
@@ -172,6 +186,7 @@ export class Store {
     if (!result[0]?.meta.changes) throw unavailable();
   }
   async audits(org: string) {
+    if(this.#identity.execution)throw unavailable();
     await this.principal(org, 'read');
     const result = await this.#statement(`SELECT id,actor_id,action,resource_id,created_at FROM audit_events
       WHERE organization_id=? AND ${this.#gate('read')} ORDER BY created_at DESC,id LIMIT 100`,

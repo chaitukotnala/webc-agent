@@ -12,7 +12,7 @@ export interface MediaRouteOptions {
 
 function publicAsset(asset: MediaAssetRecord) {
   const { organization_id: _org, actor_id: _actor, storage_key: _key, ...safe } = asset;
-  return { ...safe, validationLevel: 'structural-private', publishEligible: false };
+  return { ...safe, validationLevel: asset.mime_type==='video/mp4'?'container-unverified-private':'structural-private', publishEligible: false };
 }
 
 function json(body: unknown, status = 200): Response {
@@ -81,7 +81,10 @@ export async function handleMedia(
       throw new HttpError(400, 'Invalid JSON');
     }
     const maxBytes = typeof input.maxBytes === 'number' ? input.maxBytes : MAX_UPLOAD_BYTES;
-    const intent = await store.createIntent(org, maxBytes);
+    const expectedMime=input.expectedMime??'image/jpeg';
+    if(expectedMime!=='image/jpeg'&&expectedMime!=='video/mp4')throw new HttpError(400,'Unsupported media format');
+    if(expectedMime==='video/mp4'&&!['local','test'].includes(options.appEnv??''))throw new HttpError(403,'Video uploads are local mock only');
+    const intent = await store.createIntent(org, maxBytes,expectedMime);
     return json({ intent }, 201);
   }
 
@@ -139,11 +142,11 @@ export async function handleMedia(
     if (!storageAvailable) {
       throw new HttpError(503, 'Media file streaming is unavailable in staging until durable storage (Cloudflare R2) is configured.');
     }
-    const { bytes } = await store.readAssetBytes(org, assetId);
+    const { bytes,asset } = await store.readAssetBytes(org, assetId);
     return new Response(bytes as unknown as BodyInit, {
       status: 200,
       headers: {
-        'content-type': 'image/jpeg',
+        'content-type': asset.mime_type,
         'cache-control': 'private, no-store',
         'x-content-type-options': 'nosniff'
       }

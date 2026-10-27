@@ -1,3 +1,5 @@
+import {AuthenticatedVideo} from './AuthenticatedVideo.tsx';
+import {VideoUpload} from './VideoUpload.tsx';
 import {CarouselSelection} from './CarouselSelection.tsx';
 import { useLayoutEffect, useRef, useState, useEffect, type FormEvent } from 'react';
 import {AuthenticatedImage} from './AuthenticatedImage.tsx';
@@ -23,6 +25,7 @@ export interface MediaAsset {
   readonly id: string;
   readonly filename: string;
   readonly mime_type: string;
+  readonly video?:{durationMs:number;format:string;verification:string;videoCodec:string};
   readonly byte_size: number;
   readonly width: number;
   readonly height: number;
@@ -45,8 +48,8 @@ export interface InstagramProfile {
 }
 
 export interface PhotoManifest {
-  readonly schemaVersion: 1|2;
-  readonly kind: 'PHOTO'|'CAROUSEL';
+  readonly schemaVersion: 1|2|3;
+  readonly kind: 'PHOTO'|'CAROUSEL'|'REEL';
   readonly items?:{assetId:string;assetSha256:string}[];
   readonly organizationId: string;
   readonly draftId: string;
@@ -60,7 +63,7 @@ export interface PhotoManifest {
   readonly caption: string;
   readonly scheduledUtc: string | null;
   readonly timeZone: string;
-  readonly consentVersion: 'photo-publish-v1'|'carousel-publish-v1';
+  readonly consentVersion: 'photo-publish-v1'|'carousel-publish-v1'|'reel-publish-v1';
 }
 
 export interface PhotoPreviewResponse {
@@ -115,7 +118,7 @@ export function PublishingModal({
   // Form selections
   const [selectedDraftId, setSelectedDraftId] = useState(initialDraftId || drafts[0]?.id || '');
   const [selectedAssetId, setSelectedAssetId] = useState('');
-  const [contentKind,setContentKind]=useState<'PHOTO'|'CAROUSEL'>('PHOTO');
+  const [contentKind,setContentKind]=useState<'PHOTO'|'CAROUSEL'|'REEL'>('PHOTO');
   const [carouselIds,setCarouselIds]=useState<string[]>([]);
   const [schedulerAvailable,setSchedulerAvailable]=useState(false);
   const [selectedConnectionId, setSelectedConnectionId] = useState(connections[0]?.id || '');
@@ -157,8 +160,11 @@ export function PublishingModal({
   const [statusNotice, setStatusNotice] = useState('');
 
   // Selected entities
-  const selectedDraft = drafts.find(d => d.id === selectedDraftId);
+  const [editedDraft,setEditedDraft]=useState<Draft|null>(null);
+  const [captionEdit,setCaptionEdit]=useState<string|null>(null);
+  const selectedDraft = editedDraft?.id===selectedDraftId?editedDraft:drafts.find(d => d.id === selectedDraftId);
   const selectedAsset = mediaAssets.find(a => a.id === (contentKind==='CAROUSEL'?carouselIds[0]:selectedAssetId));
+  const eligibleAssets=mediaAssets.filter(a=>a.mime_type===(contentKind==='REEL'?'video/mp4':'image/jpeg'));
   const selectedConnection = connections.find(c => c.id === selectedConnectionId);
   const selectedProfile = selectedConnection ? profiles[selectedConnection.id] : undefined;
 
@@ -248,7 +254,7 @@ export function PublishingModal({
   // Request Canonical Preview
   async function handleGeneratePreview(e?: FormEvent) {
     if (e) e.preventDefault();
-    if (busy || !selectedDraft || !selectedAsset || !selectedConnectionId) return;
+    if (busy || !selectedDraft || !selectedAsset || captionEdit!==null || !selectedConnectionId) return;
 
     setBusy(true);
     setError('');
@@ -259,7 +265,7 @@ export function PublishingModal({
         draftId: selectedDraft.id,
         connectionId: selectedConnectionId,
         assetId: selectedAsset.id,
-        ...(contentKind==='CAROUSEL'?{assetIds:carouselIds}:{}),
+        ...(contentKind==='REEL'?{kind:'REEL'}:{}),...(contentKind==='CAROUSEL'?{assetIds:carouselIds}:{}),
         scheduledUtc: scheduleMode === 'scheduled' ? computedUtc : null,
         timeZone: userTimeZone,
         localTime: scheduleMode === 'scheduled' ? localScheduledTime : undefined
@@ -299,7 +305,7 @@ export function PublishingModal({
         draftId: preview.manifest.draftId,
         connectionId: preview.manifest.connectionId,
         assetId: preview.manifest.assetId,
-        ...(preview.manifest.kind==='CAROUSEL'?{assetIds:preview.manifest.items?.map(x=>x.assetId)}:{}),
+        ...(preview.manifest.kind==='REEL'?{kind:'REEL'}:{}),...(preview.manifest.kind==='CAROUSEL'?{assetIds:preview.manifest.items?.map(x=>x.assetId)}:{}),
         scheduledUtc: preview.manifest.scheduledUtc,
         timeZone: preview.manifest.timeZone,
         localTime: scheduleMode === 'scheduled' ? localScheduledTime : undefined,
@@ -412,7 +418,7 @@ export function PublishingModal({
   }
 
   // Aspect ratio validator helper
-  const isAspectRatioValid = selectedAsset ? selectedAsset.aspect_ratio >= 0.8 && selectedAsset.aspect_ratio <= 1.91 : false;
+  const isAspectRatioValid = selectedAsset ? contentKind==='REEL'?selectedAsset.mime_type==='video/mp4'&&!!selectedAsset.video:selectedAsset.mime_type==='image/jpeg'&&selectedAsset.aspect_ratio>=0.8&&selectedAsset.aspect_ratio<=1.91:false;
   const isSizeValid = selectedAsset ? selectedAsset.byte_size <= 2_000_000 : false;
   const mediaEligibilityBlocked = Boolean(selectedAsset && (!isAspectRatioValid || !isSizeValid)) || contentKind==='CAROUSEL'&&
     (carouselIds.length<2||carouselIds.length>10||carouselIds.some(id=>{const a=mediaAssets.find(x=>x.id===id);return !a||a.mime_type!=='image/jpeg'||a.byte_size>2_000_000||a.width!==selectedAsset?.width||a.height!==selectedAsset?.height;}));
@@ -452,7 +458,7 @@ export function PublishingModal({
             <span className="badge badge-subtle">PROTOTYPE ONLY</span>
             <span className="badge badge-warning">DISPATCH DISABLED</span>
           </div>
-          <h2 id="publishing-modal-heading">Publish & Schedule {contentKind==='PHOTO'?'Photo':'Carousel'}</h2>
+          <h2 id="publishing-modal-heading">Publish & Schedule {contentKind==='REEL'?'Reel':contentKind==='PHOTO'?'Photo':'Carousel'}</h2>
         </div>
         <button
           type="button"
@@ -503,7 +509,7 @@ export function PublishingModal({
               value={selectedDraftId}
               disabled={busy}
               onChange={e => {
-                setSelectedDraftId(e.target.value);
+                setSelectedDraftId(e.target.value);setCaptionEdit(null);
                 resetPreview();
               }}
             >
@@ -553,23 +559,30 @@ export function PublishingModal({
           </label>
         </div>
 
-        <label className="field-label">Post format<select aria-label="Post format" value={contentKind} disabled={busy} onChange={e=>{setContentKind(e.target.value as 'PHOTO'|'CAROUSEL');resetPreview();}}>
-          <option value="PHOTO">Single photo</option><option value="CAROUSEL">Carousel (2-10 images)</option></select></label>
+        <label className="field-label">Post format<select aria-label="Post format" value={contentKind} disabled={busy} onChange={e=>{const kind=e.target.value as 'PHOTO'|'CAROUSEL'|'REEL';setContentKind(kind);setSelectedAssetId(mediaAssets.find(a=>a.mime_type===(kind==='REEL'?'video/mp4':'image/jpeg'))?.id??'');resetPreview();}}>
+          <option value="PHOTO">Single photo</option><option value="CAROUSEL">Carousel (2-10 images)</option><option value="REEL">Reel (local mock)</option></select></label>
+        {contentKind==='REEL'&&<>
+          <VideoUpload org={org} api={api} disabled={busy||!isOwner} onUploaded={()=>{void api<{assets:MediaAsset[]}>(`/api/organizations/${encodeURIComponent(org)}/media`).then(r=>{setMediaAssets(r.assets);setSelectedAssetId(r.assets.find(a=>a.mime_type==='video/mp4')?.id??'');resetPreview();}).catch(()=>setError('Could not refresh video library.'));}}/>
+          <label className="field-label">Reel caption<textarea aria-label="Reel caption" maxLength={2200} value={captionEdit??selectedDraft?.body??''} disabled={busy} onChange={e=>{setCaptionEdit(e.target.value);resetPreview();}}/></label>
+          <button type="button" disabled={busy||!selectedDraft||captionEdit===null} onClick={()=>{if(!selectedDraft||captionEdit===null)return;setBusy(true);setError('');void api<{draft:Draft}>(`/api/organizations/${encodeURIComponent(org)}/drafts/${encodeURIComponent(selectedDraft.id)}`,{method:'PATCH',body:JSON.stringify({title:selectedDraft.title,body:captionEdit,version:selectedDraft.version})}).then(r=>{setEditedDraft(r.draft);setCaptionEdit(null);resetPreview();}).catch(e=>setError(e instanceof Error?e.message:'Caption save failed.')).finally(()=>setBusy(false));}}>Save Reel caption</button>
+          <p className="field-help">Only the saved caption is approved. Feed sharing is disabled; custom covers are not supported.</p>
+        </>}
         {/* Media Asset Picker */}
         {onManageConnection&&<button type="button" className="outline-button" disabled={busy} onClick={onManageConnection}>Manage Instagram permission</button>}
         <div className="field-label">
           2. Select Validated Media Asset *
           {loadingData ? (
             <div className="field-help">Loading media assets…</div>
-          ) : mediaAssets.length === 0 ? (
+          ) : eligibleAssets.length === 0 ? (
             <div className="notice warning">
-              No ready images found in Media Library. Upload a JPEG photo in the Media tab first.
+              No compatible assets found. Upload a photo in Media Library or a Reel video above.
             </div>
           ) : contentKind==='CAROUSEL' ? (
-            <CarouselSelection assets={mediaAssets} ids={carouselIds} onChange={ids=>{setCarouselIds(ids);resetPreview();}} disabled={busy} org={org} api={api}/>
+            <CarouselSelection assets={eligibleAssets} ids={carouselIds} onChange={ids=>{setCarouselIds(ids);resetPreview();}} disabled={busy} org={org} api={api}/>
           ) : (
             <div className="publishing-asset-selector">
               <select
+                aria-label="Publishing media asset"
                 value={selectedAssetId}
                 disabled={busy}
                 onChange={e => {
@@ -577,7 +590,7 @@ export function PublishingModal({
                   resetPreview();
                 }}
               >
-                {mediaAssets.map(a => (
+                {eligibleAssets.map(a => (
                   <option key={a.id} value={a.id}>
                     {a.filename} ({a.width}×{a.height} px, {a.aspect_ratio.toFixed(2)}:1, {(a.byte_size / 1024).toFixed(0)} KB)
                   </option>
@@ -587,14 +600,14 @@ export function PublishingModal({
               {/* Asset Details Preview */}
               {selectedAsset && (
                 <div className="selected-asset-card">
-                  <AuthenticatedImage
+                  {contentKind==='REEL'?<AuthenticatedVideo api={api} path={`/api/organizations/${encodeURIComponent(org)}/media/${encodeURIComponent(selectedAsset.id)}/file`} label="Selected Reel preview"/>:<AuthenticatedImage
                     api={api}
                     className="selected-asset-thumb"
                     path={`/api/organizations/${encodeURIComponent(org)}/media/${encodeURIComponent(selectedAsset.id)}/file`}
                     alt={selectedAsset.filename}
-                  />
+                  />}
                   <div className="selected-asset-meta">
-                    <strong>{selectedAsset.filename}</strong>
+                    <strong>{selectedAsset.filename}</strong>{selectedAsset.video&&<span>{selectedAsset.video.durationMs/1000}s · {selectedAsset.video.format} / {selectedAsset.video.videoCodec} · unverified · mock only</span>}
                     <span>Dimensions: {selectedAsset.width} × {selectedAsset.height} px (Ratio: {selectedAsset.aspect_ratio.toFixed(2)}:1)</span>
                     <span>File size: {(selectedAsset.byte_size / 1024).toFixed(1)} KB</span>
                     <span className="asset-hash-pill">SHA-256: {selectedAsset.sha256_hash.slice(0, 16)}…</span>
@@ -736,6 +749,7 @@ export function PublishingModal({
           {preview.manifest.kind==='CAROUSEL'&&<ol className="carousel-sequence" aria-label="Approved carousel sequence">{preview.manifest.items?.map((item,index)=><li key={item.assetId}>
             <AuthenticatedImage api={api} path={`/api/organizations/${encodeURIComponent(org)}/media/${encodeURIComponent(item.assetId)}/file`} alt={`Approved image ${index+1}`}/>
             <div><strong>Image {index+1}</strong><code>{item.assetSha256}</code></div></li>)}</ol>}
+          {preview.manifest.kind==='REEL'&&<AuthenticatedVideo api={api} path={`/api/organizations/${encodeURIComponent(org)}/media/${encodeURIComponent(preview.manifest.assetId)}/file`} label="Approved Reel preview"/>}
           {/* Complete Caption Preview */}
           <div className="caption-display-card">
             <h4>Exact Post Caption</h4>

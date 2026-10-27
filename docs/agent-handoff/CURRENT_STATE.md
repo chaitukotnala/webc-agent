@@ -1,6 +1,41 @@
-# Current state - D4/D5 developer verification complete
+# Current state — D6 local verification complete; independent QA pending
 
-Date: 2026-10-26 (Asia/Calcutta). Developer: Codex. Branch m3-ai-content-studio; baseline and unchanged HEAD 6cb7fe5525673c900d0ca54b4a991abac159e2ea. H031 b2f22a9, D2 c3449c8 and D3 6cb7fe5 verified. Owner .gitignore and .vscode/settings.json preserved. No commit/push/merge or cloud/provider mutation.
+Checkpoint D6-VERIFY, 2026-10-27 (Asia/Calcutta), GitHub Copilot. Branch `m3-ai-content-studio`; HEAD `48320a2` unchanged. D6 files are uncommitted; no staged changes. Owner `.gitignore` and `.vscode/settings.json`, private Wrangler configurations and D1–D5 work are preserved. No remote/deployment/provider actions occurred.
+
+## Final verification results
+
+- Focused D6/Reels + D4 scheduler: `node --experimental-strip-types --test tests/reels-publishing.test.ts tests/publishing-scheduler.test.ts` — **26/26 PASS**, 0 failed/skipped/cancelled.
+- R2 storage durability/recovery: `node --experimental-strip-types --test tests/media-durable.test.ts` — **17/17 PASS**, 0 failed/skipped/cancelled.
+- `npm run check` — **296/296 PASS**, 0 failed/skipped/cancelled; boundaries, typecheck, Worker dry-run (1017.69 KiB; 210.18 KiB gzip), Vite build pass.
+- `node scripts/ui-test.mjs` — **26/26 PASS**.
+- `node scripts/local-studio-test.mjs` — **13/13 PASS**, real local Worker/D1/R2 and scheduled handler; zero outbound provider requests and zero browser exceptions.
+- `node scripts/smoke-synthetic.mjs` — **PASS**, modern and legacy local Worker.
+- `npm run staging:prepare` — **PASS**, dry-run only.
+- `git diff --check` — **PASS**, exit 0; only CRLF normalization warnings.
+
+The populated 0001–0019 → 0020 regression compares all application-table rows and verifies historical credentials/ciphertext, M1–M3 and H022/H031/D3/D5 records, media metadata/pins and FK integrity. The R2 guard is enforced for video intent creation, completion, metadata lookup and byte reads; missing schema/non-R2/missing/corrupt/mismatched evidence fail closed. Scheduler identities are scoped to their persisted job/delegation; pins remain for uncertain outcomes and release on terminal/cancel paths. All provider outcomes were synthetic; Meta mode rejects Reels before provider calls/capability issuance.
+
+Report: [M3 D6 Reels implementation report](../M3_D6_REELS_IMPLEMENTATION_REPORT.md). No code fix was needed during final verification.
+
+## Status and blockers
+
+Developer implementation and verification are complete; request a fresh independent D6/D4/D5/H031 review. **Do not claim real publishing readiness.** Trusted video decoding/privacy verification, video egress/capability design, H031 JPEG/sRGB and security gates, current Meta/provider acceptance, operational budgets and explicit owner approval remain blockers. Public egress, live publishing and deployed Cron remain disabled.
+
+Next: independent QA reviews the full D6 diff and 0020 transaction/preservation, parser bounds and unverified metadata, R2 guards, scheduler authorization, exact approval, pin retention, uncertainty/recovery, UI and zero-provider-call evidence. Keep all D6 changes local; no commit, push, merge, deploy, remote migration, reauthorization or publishing.
+
+## Historical implementation checkpoint
+
+Checkpoint D6, 2026-10-26 (Asia/Calcutta), Codex. Actual baseline 48320a22539afe785dc8c704e7e2c585fd6cd67d on m3-ai-content-studio. Owner-authorized D6 Reels scope implemented locally. Owner .gitignore/.vscode and existing handoff edits preserved. No commit, push, merge, deployment, remote mutation or real Meta activity.
+
+Bounded private MP4 ingestion reuses H026; unverified server-extracted metadata, SHA-256, R2-only storage, version-3 owner approval, B3 recovery and D4 scheduled simulation. Reels have no live delivery/transport. Scoped scheduler identities additionally cannot mutate drafts/OAuth or access unrelated resources. Migration 0020 preserves historical media and pins by atomic parent-table rebuild. Report: `docs/M3_D6_REELS_IMPLEMENTATION_REPORT.md`.
+
+Completed development checks so far: corrected initial focused 16/16; expanded focused 21/21; browser 26/26; integrated Studio 13/13 including playable MP4, caption edit, 390px exact approval, future due/no early run, actual scheduled handler and durable restart; smoke PASS. Final full check and latest guard/migration extensions are pending. Do not carry the historical D4/D5 counts below forward as current verification. Initial migration, Reel routing, ingress and layout failures are documented in the D6 report.
+
+Next: complete final verification, record exact results, independent D6/D4/D5/H031 QA. Trusted video decoding/metadata privacy, H031 JPEG/sRGB, public video capability/ranges, live OAuth/provider acceptance, budgets and explicit owner activation approval remain blocked. Public egress, live publishing and deployed Cron remain disabled.
+
+## Historical D4/D5 checkpoint
+
+Date: 2026-10-26 (Asia/Calcutta). Developer: Codex. Branch m3-ai-content-studio; implementation baseline 6cb7fe5525673c900d0ca54b4a991abac159e2ea. Post-verification checkpoint 48320a2 was observed on the branch; that commit was created outside this assistant run. Only final handoff formatting/state notes and the existing owner changes remain uncommitted. H031 b2f22a9, D2 c3449c8 and D3 6cb7fe5 verified. Owner .gitignore and .vscode/settings.json preserved. No commit/push/merge or cloud/provider mutation.
 
 D4: bounded, local-only Worker scheduled handler uses existing due times, leases, dispatcher and persisted owner/job service delegation; interactive actions are denied under delegation. D5: 2-10 ordered JPEG selection/reorder/remove/preview, version-2 exact manifest and consent, all-image pins, durable child/parent simulation and restart-safe uncertainty. Migrations 0018-0019 preserve populated historical 0017 data and immutable records. No deployed Cron, real transport or public R2 activation.
 

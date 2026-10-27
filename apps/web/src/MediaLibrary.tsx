@@ -1,10 +1,13 @@
+import {AuthenticatedVideo} from './AuthenticatedVideo.tsx';
+import {VideoUpload} from './VideoUpload.tsx';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import {AuthenticatedImage} from './AuthenticatedImage.tsx';
 
 export interface MediaAsset {
   id: string;
   filename: string;
-  mime_type: 'image/jpeg';
+  mime_type: 'image/jpeg'|'video/mp4';
+  video?:{durationMs:number;format:string;verification:string};
   byte_size: number;
   width: number;
   height: number;
@@ -400,6 +403,7 @@ export function MediaLibrary({ org, canManage, isOwner, api }: MediaLibraryProps
         EXIF, GPS, and device metadata are stripped automatically upon upload for privacy.
       </p>
 
+      {canManage&&<VideoUpload org={org} api={api} disabled={!uploadsEnabled||uploading} onUploaded={()=>void loadAssets()}/>}
       {storageNotice && (
         <div className="notice warning" role="status">
           <strong>Storage notice:</strong> {storageNotice}
@@ -565,13 +569,13 @@ export function MediaLibrary({ org, canManage, isOwner, api }: MediaLibraryProps
             return (
               <article className="media-card" key={asset.id}>
                 <div className="media-thumbnail-container">
-                  <AuthenticatedImage
+                  {asset.mime_type==='video/mp4'?<AuthenticatedVideo api={api} path={fileUrl} label={asset.filename}/>:<AuthenticatedImage
                     api={api}
                     path={fileUrl}
                     alt={asset.filename}
                     className="media-thumbnail"
-                  />
-                  <span className="media-badge">Cleaned</span>
+                  />}
+                  <span className="media-badge">{asset.mime_type==='video/mp4'?'Unverified video':'Cleaned'}</span>
                 </div>
                 <div className="media-info">
                   <h3 className="media-filename" title={asset.filename}>
@@ -580,7 +584,7 @@ export function MediaLibrary({ org, canManage, isOwner, api }: MediaLibraryProps
                   <div className="media-meta">
                     <span>{asset.width} × {asset.height} px</span>
                     <span>Ratio {asset.aspect_ratio}:1</span>
-                    <span>{formatBytes(asset.byte_size)}</span>
+                    <span>{formatBytes(asset.byte_size)}</span>{asset.video&&<span>{asset.video.durationMs/1000}s · {asset.video.format} · mock only</span>}
                   </div>
                   <div className="media-hash" title={`SHA-256: ${asset.sha256_hash}`}>
                     <code>{shortHash}</code>

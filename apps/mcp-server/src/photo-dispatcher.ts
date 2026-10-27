@@ -132,6 +132,9 @@ export class PhotoDispatcher {
       await this.finish(org,id,lease,uncertain(e.state)?e.state:'canceled','cancellation_requested',undefined,'recover','recovery',{delay:60_000});return this.status(org,id);
     }
     if(e.reads>=(proof.manifest.kind==='CAROUSEL'?64:20)){await this.finish(org,id,lease,uncertain(e.state)?e.state:'blocked','read_budget',undefined,'recover','recovery',{delay:86_400_000});return this.status(org,id);}
+    if(proof.manifest.kind==='REEL'&&(this.provider.mode!=='mock'||!this.provider.reel)){
+      await this.finish(org,id,lease,'blocked','reel_mock_only');return this.status(org,id);
+    }
     if(proof.manifest.kind==='CAROUSEL'){
       if(this.provider.mode!=='mock'||!this.provider.carousel){await this.finish(org,id,lease,'blocked','carousel_mock_only');return this.status(org,id);}
       const child=await this.sql("SELECT ordinal,container_id,state FROM carousel_children WHERE organization_id=? AND job_id=? AND state<>'finished' ORDER BY ordinal LIMIT 1",[org,id])
@@ -163,7 +166,8 @@ export class PhotoDispatcher {
         catch {await this.finish(org,id,lease,'blocked','authorization_or_media');return this.status(org,id);}
       }
       const children=proof.manifest.kind==='CAROUSEL'?(await this.sql('SELECT container_id FROM carousel_children WHERE organization_id=? AND job_id=? ORDER BY ordinal',[org,id]).all<{container_id:string}>()).results.map(c=>c.container_id):[];
-      const r=await this.call(org,id,lease,proof,op,()=>proof.manifest.kind==='CAROUSEL'?
+      const r=await this.call(org,id,lease,proof,op,()=>proof.manifest.kind==='REEL'?
+        this.provider.reel!.create({...proof.context,dispatchLease:lease},{assetId:proof.manifest.assetId,assetHash:proof.manifest.assetSha256,caption:proof.manifest.caption,mediaType:'REELS',shareToFeed:false}):proof.manifest.kind==='CAROUSEL'?
         this.provider.carousel!.createParent({...proof.context,dispatchLease:lease},{children,caption:proof.manifest.caption}):
         this.provider.createPhoto({...proof.context,dispatchLease:lease},{caption:proof.manifest.caption,imageUrl}));
       if(r)await this.finish(org,id,lease,r.kind==='success'?'processing':r.kind==='unknown'?'create_unknown':'failed',r.kind==='success'?'container_created':r.kind==='unknown'?'create_unknown':r.reason,undefined,'recover','recovery',r.kind==='success'?{container:r.value.containerId,delay:60_000}:{});
@@ -180,7 +184,7 @@ export class PhotoDispatcher {
         await this.finish(org,id,lease,state,status==='FINISHED'&&!uncertain(e.state)?'ready_to_publish':status??(r.kind==='rejected'?r.reason:'read_unknown'),undefined,'recover','recovery',{delay:status==='FINISHED'?0:r.kind==='rejected'?r.retryAfter:60_000});
       }
     }else if(op==='verify') {
-      const r=await this.call(org,id,lease,proof,op,()=>proof.manifest.kind==='CAROUSEL'?this.provider.carousel!.verify({...proof.context,dispatchLease:lease},e.media_id!):this.provider.verifyMedia({...proof.context,dispatchLease:lease},e.media_id!));
+      const r=await this.call(org,id,lease,proof,op,()=>proof.manifest.kind==='REEL'?this.provider.reel!.verify({...proof.context,dispatchLease:lease},e.media_id!):proof.manifest.kind==='CAROUSEL'?this.provider.carousel!.verify({...proof.context,dispatchLease:lease},e.media_id!):this.provider.verifyMedia({...proof.context,dispatchLease:lease},e.media_id!));
       if(r)await this.finish(org,id,lease,r.kind==='success'&&r.value.mediaId===e.media_id&&r.value.accountId===proof.context.accountId?'published':'published_reference_pending',r.kind==='success'?'verified':'verification_pending',undefined,'recover','recovery',{delay:r.kind==='rejected'?r.retryAfter:60_000});
     }
     return this.status(org,id);
