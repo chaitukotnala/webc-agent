@@ -15,18 +15,27 @@ export async function runMockPublishingSchedule(input:{db:D1Database;storage:Med
   if(storage.kind!=='r2'||!storage.isDurable)return {enabled:false,attempted:0,reason:'storage'};
   try{
     if(!await db.prepare('SELECT version FROM publishing_scheduler_schema WHERE version=1').first()||
-      !await db.prepare('SELECT version FROM photo_meta_dispatch_schema WHERE version=1').first())return {enabled:false,attempted:0,reason:'schema'};
+      !await db.prepare('SELECT version FROM photo_meta_dispatch_schema WHERE version=1').first()||
+      !await db.prepare('SELECT version FROM media_hardening_schema WHERE version=1').first())return {enabled:false,attempted:0,reason:'schema'};
   }catch{return {enabled:false,attempted:0,reason:'schema'};}
+  await db.prepare(`UPDATE publishing_scheduler_runs SET finished_at=?,outcome='interrupted' WHERE id IN
+    (SELECT id FROM publishing_scheduler_runs WHERE finished_at IS NULL AND expires_at<=? ORDER BY expires_at LIMIT 20)`).bind(now(),now()).run();
   const rows=(await db.prepare(`SELECT j.organization_id,j.id,j.actor_id FROM photo_jobs j
     LEFT JOIN photo_executions e ON e.organization_id=j.organization_id AND e.job_id=j.id
+    LEFT JOIN publishing_scheduler_backoff b ON b.organization_id=j.organization_id AND b.job_id=j.id
     WHERE j.state IN ('queued','scheduled') AND j.completed_at IS NULL AND j.due_at<=?
     AND (e.mode IS NULL OR e.mode='mock') AND (e.next_at IS NULL OR e.next_at<=?) AND (e.lease_until IS NULL OR e.lease_until<=?)
     AND (e.state IS NULL OR e.state NOT IN ('published','failed','blocked','canceled'))
-    ORDER BY COALESCE(e.next_at,j.due_at),j.created_at,j.id LIMIT ?`).bind(now(),now(),now(),limit).all<{organization_id:string;id:string;actor_id:string}>()).results;
+    AND (b.next_at IS NULL OR b.next_at<=?)
+    ORDER BY COALESCE(e.next_at,j.due_at),COALESCE(b.updated_at,0),j.created_at,j.id LIMIT ?`).bind(now(),now(),now(),now(),limit).all<{organization_id:string;id:string;actor_id:string}>()).results;
   let attempted=0;
   for(const row of rows){
     if(Date.now()-start>20000)break;
     const run=crypto.randomUUID(),time=now();
+    const reserve=await db.prepare(`INSERT INTO publishing_scheduler_backoff(organization_id,job_id,next_at,updated_at) VALUES(?,?,?,?)
+      ON CONFLICT(organization_id,job_id) DO UPDATE SET next_at=excluded.next_at,updated_at=excluded.updated_at WHERE publishing_scheduler_backoff.next_at<=?`)
+      .bind(row.organization_id,row.id,time+60000,time,time).run();
+    if(!reserve.meta.changes)continue;
     // Expired approvals or removed authority are durable invalidations, never deletion of history.
     // Existing trigger cancels only never-dispatched jobs. Uncertain executions retain their pins.
     await db.prepare(`INSERT INTO photo_job_invalidations SELECT j.organization_id,j.id,a.connection_id,a.connection_generation,'authorization_removed',?
@@ -53,6 +62,9 @@ export async function runMockPublishingSchedule(input:{db:D1Database;storage:Med
       outcome=(await dispatcher.step(row.organization_id,row.id)).state;
     }catch{/* No raw credentials, provider errors or job content in scheduler evidence. */}
     await db.prepare('UPDATE publishing_scheduler_runs SET finished_at=?,outcome=? WHERE id=? AND finished_at IS NULL').bind(now(),outcome,run).run();
+    await db.prepare(`UPDATE publishing_scheduler_backoff SET failures=CASE WHEN ?='unavailable' THEN MIN(8,failures+1) ELSE 0 END,
+      next_at=CASE WHEN ?='unavailable' THEN ?+MIN(300000,30000*(1 << MIN(failures+1,8))) ELSE 0 END,updated_at=? WHERE organization_id=? AND job_id=?`)
+      .bind(outcome,outcome,now(),now(),row.organization_id,row.id).run();
     attempted++;
   }
   return {enabled:true,attempted,reason:'local_simulation'};

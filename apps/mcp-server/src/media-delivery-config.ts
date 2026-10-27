@@ -24,6 +24,7 @@ export async function loadMediaDelivery(env:MediaDeliveryEnv,url:URL,verifier:Tr
     if(env.INSTAGRAM_MEDIA_EGRESS_ENABLED!=='true'||!env.DB||!env.MEDIA_BUCKET||env.MEDIA_STORAGE_MODE!=='r2'||!verifier)return null;
     const staging=stagingConfig(env);
     const local=['local','test'].includes(env.APP_ENV??'')&&['http://127.0.0.1:8788','http://localhost:8788'].includes(url.origin);
+    if(!local&&env.INSTAGRAM_PUBLISHING_ENABLED!=='true')return null;
     if(!staging&&!local||staging&&staging.origin!==url.origin||!local&&verifier.assurance!=='trusted')return null;
     const serialized=env.MEDIA_EGRESS_KEYS;
     if(!serialized||serialized.length>2048||!env.MEDIA_EGRESS_ACTIVE_KID)return null;

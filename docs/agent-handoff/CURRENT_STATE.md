@@ -1,4 +1,16 @@
-# Current state — D6 local verification complete; independent QA pending
+# Current state — M3 H1–H5 local hardening verified; independent QA pending
+
+Checkpoint M3-HARDENING, 2026-10-27 (Asia/Calcutta), Codex. Inspected branch `m3-ai-content-studio`, HEAD and upstream `f9bb891f9f6f876f7bfb8b9a6ad30f60f7249f52`. That owner checkpoint includes D6. No staged changes. This session's hardening changes remain uncommitted; owner `.gitignore`, `.vscode/settings.json`, private Wrangler manifests and backups are preserved. No cloud/provider mutation, real media egress, deployment, commit or push.
+
+Implemented local boundaries: private Images candidate normalization (always ineligible), strict JPEG privacy envelope, fail-closed isolated video inspection protocol, exact immutable verification evidence with renewal/recovery, version-2 photo/carousel/Reel capabilities and bounded ranges, scheduler fairness/backoff, stale-run reconciliation and owner diagnostics/maintenance. Additive migrations 0021 and 0022 preserve populated history. Existing D1–D6 architecture and default-disabled live gates remain intact.
+
+H1/H2 trusted decoding/color/privacy acceptance is **BLOCKED** on audited processing infrastructure. Synthetic receipts are test-only. H3 is an explicitly injected local composition, not an activated Worker route. H5 cloud capacity/cost and incident acceptance require owner configuration. Independent QA has not been performed. No production readiness is asserted.
+
+Final developer evidence: `npm run check` **332/332 PASS**, zero failed/skipped/canceled, exit 0; boundaries, typecheck and Worker/Vite builds PASS. Combined focused 61/61, renewal 16/16, added signed-binding/owner-removal regression 1/1; all 20 verified-delivery tests pass in the final full run. Browser 26/26, integrated Studio 13/13, synthetic smoke, staging dry-run and final diff check PASS, exit 0. Initial migration-comment and test-fixture failures are recorded in [H4](../M3_H4_INTEGRATION_SECURITY_REPORT.md), not hidden or carried forward as passes. Final full evidence: `work/hardening-check-verified.log` and `.exit`.
+
+Files and next steps: [final handoff](../M3_HARDENING_FINAL_HANDOFF.md), [architecture D049](../M3_HARDENING_ARCHITECTURE.md), H1–H5 reports linked there. **GO for fresh independent local security QA only**, task H-HARDENING-INDEPENDENT-QA. Live activation remains NO-GO pending trusted processors, audited composition, current Meta acceptance, resource budgets and explicit owner approval. No further development/activation is started by this handoff.
+
+## Historical D6 checkpoint (owner committed subsequently as f9bb891)
 
 Checkpoint D6-VERIFY, 2026-10-27 (Asia/Calcutta), GitHub Copilot. Branch `m3-ai-content-studio`; HEAD `48320a2` unchanged. D6 files are uncommitted; no staged changes. Owner `.gitignore` and `.vscode/settings.json`, private Wrangler configurations and D1–D5 work are preserved. No remote/deployment/provider actions occurred.
 

@@ -4,6 +4,7 @@ import { HttpError, type Identity } from '@aiwebc/identity';
 import { listMockConnections, previewPost, MockContentGenerationAdapter } from '@aiwebc/integrations';
 import { handleM3 } from './m3-routes.ts';
 import { handleMedia } from './media-routes.ts';
+import {mediaOperationalStatus,maintainMediaEvidence} from './media-operations.ts';
 import { mediaStorageConfig, type MediaEnv } from './media-config.ts';
 import type { D1Database } from '@cloudflare/workers-types';
 import type { InstagramSetup } from './instagram-config.ts';
@@ -105,6 +106,14 @@ export async function handleApiRequest(
 
     const organizationId = path[2]!;
     await store.registerSelf();
+    if(path[3]==='operations'){
+      if(path.length===4&&method==='GET')return json(await mediaOperationalStatus(db,identity,organizationId,options.now?.()));
+      if(path.length===5&&path[4]==='maintain'&&method==='POST'){
+        if(!['local','test'].includes(env.APP_ENV??'')||!['127.0.0.1','localhost'].includes(url.hostname))throw new HttpError(403,'Maintenance is local only');
+        return json(await maintainMediaEvidence(db,identity,organizationId,options.now?.()));
+      }
+      throw new HttpError(405,'Method not allowed');
+    }
 
     if(path.length>=6 && path[3]==='instagram' && path[4]==='publishing' && ['previews','approvals','jobs'].includes(path[5]!)) {
       if(!['local','test'].includes(env.APP_ENV??'') || !['127.0.0.1','localhost'].includes(url.hostname))

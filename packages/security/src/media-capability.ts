@@ -1,5 +1,6 @@
 /** Purpose-separated media capability. Never pass tokens or keys to telemetry. */
 export interface MediaCapability {
+  purpose?:'photo'|'carousel'|'reel';
   kid: string; org: string; job: string; asset: string; hash: string;
   generation: number; issued: number; expires: number; nonce: string;
 }
@@ -21,7 +22,8 @@ function canonical(p: MediaCapability): string {
     !/^[a-f0-9]{64}$/.test(p.hash) || !/^[a-f0-9]{32}$/.test(p.nonce) ||
     ![p.generation,p.issued,p.expires].every(x => Number.isSafeInteger(x) && x > 0) ||
     p.expires <= p.issued || p.expires - p.issued > 3600) throw denied();
-  return ['v1','photo',p.kid,p.org,p.job,p.asset,p.hash,p.generation,p.issued,p.expires,p.nonce].join(':');
+  if(p.purpose!==undefined&&!['photo','carousel','reel'].includes(p.purpose))throw denied();
+  return [p.purpose===undefined?'v1':'v2',p.purpose??'photo',p.kid,p.org,p.job,p.asset,p.hash,p.generation,p.issued,p.expires,p.nonce].join(':');
 }
 export class MediaCapabilitySigner {
   readonly #keys: Map<string, { key: CryptoKey; verifyUntil: number | null }>;
@@ -55,9 +57,9 @@ export class MediaCapabilitySigner {
       const parts = token.split('.'); if (parts.length !== 2) return null;
       const bytes = decode(parts[0]!), signature = decode(parts[1]!);
       const text = new TextDecoder('utf-8',{fatal:true}).decode(bytes), fields = text.split(':');
-      if (fields.length !== 11 || fields[0] !== 'v1' || fields[1] !== 'photo' || signature.length !== 32) return null;
+      if (fields.length !== 11 || !(fields[0]==='v1'&&fields[1]==='photo'||fields[0]==='v2'&&['photo','carousel','reel'].includes(fields[1]!)) || signature.length !== 32) return null;
       const p: MediaCapability = {kid:fields[2]!,org:fields[3]!,job:fields[4]!,asset:fields[5]!,hash:fields[6]!,
-        generation:Number(fields[7]),issued:Number(fields[8]),expires:Number(fields[9]),nonce:fields[10]!};
+        generation:Number(fields[7]),issued:Number(fields[8]),expires:Number(fields[9]),nonce:fields[10]!,...(fields[0]==='v2'?{purpose:fields[1] as 'photo'|'carousel'|'reel'}:{})};
       if (canonical(p) !== text || p.issued > now || p.expires <= now) return null;
       const entry=this.#keys.get(p.kid);
       if (!entry || entry.verifyUntil !== null && (now >= entry.verifyUntil || p.expires > entry.verifyUntil)) return null;

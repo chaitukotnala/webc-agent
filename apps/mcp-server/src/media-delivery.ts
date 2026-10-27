@@ -4,6 +4,8 @@ import {CredentialCipher,computeMediaHash} from '@aiwebc/security';
 import {MediaStore,PhotoPublishingStore,type MediaStorageAdapter} from '@aiwebc/data';
 import {MediaCapabilitySigner,type MediaCapability} from '../../../packages/security/src/media-capability.ts';
 import {verifyDeliveryMedia,type TrustedJpegVerifier} from './trusted-media.ts';
+import type {MediaVerificationService} from './media-verification.ts';
+import {boundedMediaRange} from './media-range.ts';
 
 export const MEDIA_EGRESS_PREFIX='/media/egress/';
 export function isMediaDeliveryPath(path:string):boolean { return path==='/media/egress'||path.startsWith(MEDIA_EGRESS_PREFIX); }
@@ -20,6 +22,9 @@ export interface MediaDeliveryOptions {
   /** Only explicit test composition can use synthetic validation, and only at loopback. */
   synthetic?:boolean;
   allowedActors?:ReadonlySet<string>;
+  /** Unwired H1-H3 composition. Both flags and exact durable evidence are independently required. */
+  verification?:MediaVerificationService;
+  publishingEnabled?:()=>boolean;
 }
 export function mediaDeliveryError(request:Request,status=404):Response {
   return new Response(null,{status,headers:{'cache-control':'private, no-store, max-age=0',
@@ -67,7 +72,8 @@ export class MediaDeliveryService {
       args:[org,job,actor,this.now(),this.now(),this.now(),...(issueLease===undefined?[]:[issueLease,this.now()])]};
   }
   /** One issuance per immutable job. A lost issuance response cannot cause a second URL/container. */
-  async issue(identity:Identity,org:string,job:string,lease:string):Promise<string> {
+  async issue(identity:Identity,org:string,job:string,lease:string,assetId?:string):Promise<string> {
+    if(this.options.verification)return this.issueVerified(identity,org,job,lease,assetId);
     try {
       await this.ready();const {photo,media}=this.stores(identity);
       if(this.options.allowedActors&&!this.options.allowedActors.has(identity.subject))throw unavailable();
@@ -102,6 +108,20 @@ export class MediaDeliveryService {
   }
   /** Internal provider boundary. Does not mint, expose or consume a capability retrieval budget. */
   async authorizesPhotoUrl(identity:Identity,org:string,job:string,value:string,digest:string):Promise<boolean> {
+    if(this.options.verification){
+      try{
+        await this.verifiedReady();const url=new URL(value);
+        if(url.origin!==this.options.origin||url.username||url.password||url.search||url.hash||url.href!==value||!url.pathname.startsWith(MEDIA_EGRESS_PREFIX))return false;
+        const token=url.pathname.slice(MEDIA_EGRESS_PREFIX.length),p=await this.options.signer.verify(token,Math.floor(this.now()/1000));
+        if(p?.purpose!=='photo'||p.org!==org||p.job!==job)return false;
+        const row=await this.sql('SELECT verification_id,manifest_digest,asset_id,asset_hash,actor_id FROM media_delivery_verified WHERE token_hash=? AND retired_at IS NULL AND expires_at>?',[await tokenHash(token),this.now()])
+          .first<{verification_id:string;manifest_digest:string;asset_id:string;asset_hash:string;actor_id:string}>();
+        if(!row||row.actor_id!==identity.subject||row.manifest_digest!==digest||row.asset_id!==p.asset||row.asset_hash!==p.hash||this.options.allowedActors&&!this.options.allowedActors.has(identity.subject))return false;
+        const {photo,media}=this.stores(identity),proof=await photo.dispatchProof(org,job),asset=await media.getAsset(org,p.asset);
+        return proof.digest===digest&&proof.manifest.kind==='PHOTO'&&proof.manifest.connectionGeneration===p.generation&&
+          (await this.options.verification.attestation(asset,this.options.synthetic===true))?.id===row.verification_id&&this.options.enabled()&&this.options.publishingEnabled?.()===true;
+      }catch{return false;}
+    }
     try {
       await this.ready();
       const url=new URL(value);
@@ -115,6 +135,7 @@ export class MediaDeliveryService {
     }catch{return false;}
   }
   async fetch(request:Request):Promise<Response> {
+    if(this.options.verification)return this.fetchVerified(request);
     try {
       const url=new URL(request.url);
       if(url.origin!==this.options.origin||!['GET','HEAD'].includes(request.method)||url.search||url.hash||request.headers.has('range')||
@@ -157,5 +178,77 @@ export class MediaDeliveryService {
       headers.set('content-disposition','inline; filename="photo.jpg"');headers.set('accept-ranges','none');
       return new Response(request.method==='HEAD'?null:bytes as BodyInit,{status:200,headers});
     } catch {return mediaDeliveryError(request,503);}
+  }
+
+  private async verifiedReady(){
+    if(!this.options.enabled()||!this.options.publishingEnabled?.()||!this.options.verification||!await this.options.verification.ready()||
+      !await this.sql('SELECT version FROM media_delivery_verified_schema WHERE version=1').first())throw unavailable();
+  }
+  private item(m:Awaited<ReturnType<PhotoPublishingStore['dispatchProof']>>['manifest'],assetId:string){
+    const items=m.kind==='CAROUSEL'?m.items??[]:[{assetId:m.assetId,assetSha256:m.assetSha256}];
+    const ordinal=items.findIndex(i=>i.assetId===assetId),item=items[ordinal];if(!item)throw unavailable();
+    return {...item,ordinal,purpose:m.kind==='REEL'?'reel' as const:m.kind==='CAROUSEL'?'carousel' as const:'photo' as const};
+  }
+  private async issueVerified(identity:Identity,org:string,job:string,lease:string,selected?:string){
+    try{
+      await this.verifiedReady();if(this.options.allowedActors&&!this.options.allowedActors.has(identity.subject))throw unavailable();
+      const {photo,media}=this.stores(identity),proof=await photo.dispatchProof(org,job),item=this.item(proof.manifest,selected??proof.manifest.assetId);
+      const {asset}=await media.readAssetBytes(org,item.assetId),evidence=await this.options.verification!.attestation(asset,this.options.synthetic===true);
+      if(!evidence||asset.sha256_hash!==item.assetSha256)throw unavailable();
+      const fresh=await photo.dispatchProof(org,job);if(fresh.digest!==proof.digest)throw unavailable();
+      const end=await this.sql('SELECT expires_at FROM photo_jobs WHERE organization_id=? AND id=?',[org,job]).first<number>('expires_at');if(!end)throw unavailable();
+      const issued=Math.floor(this.now()/1000),expires=Math.min(issued+this.ttl,Math.floor(end/1000),Math.floor(evidence.expires_at!/1000));
+      const {token,payload}=await this.options.signer.mint({org,job,asset:item.assetId,hash:item.assetSha256,generation:proof.manifest.connectionGeneration,purpose:item.purpose,issued,expires});
+      const hash=await tokenHash(token),l=this.lifecycle(org,job,identity.subject,lease);await this.verifiedReady();
+      const result=await this.options.db.batch([
+        this.sql(`INSERT INTO media_delivery_verified(organization_id,job_id,asset_id,ordinal,token_hash,actor_id,asset_hash,manifest_digest,connection_generation,kid,purpose,verification_id,issued_at,expires_at,window_start)
+          SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE ${fresh.fence.query} AND ${l.query}
+          AND EXISTS(SELECT 1 FROM media_verifications WHERE id=? AND state='verified' AND expires_at>?) ON CONFLICT DO NOTHING`,
+          [org,job,item.assetId,item.ordinal,hash,identity.subject,item.assetSha256,proof.digest,proof.manifest.connectionGeneration,payload.kid,item.purpose,evidence.id,issued*1000,expires*1000,this.now(),...fresh.fence.args,...l.args,evidence.id,this.now()]),
+        this.sql("INSERT INTO media_delivery_verified_events SELECT ?,?,'issued','NONE',? WHERE changes()=1",[crypto.randomUUID(),hash,this.now()])]);
+      if(result[0]?.meta.changes!==1)throw unavailable();return this.options.origin+MEDIA_EGRESS_PREFIX+token;
+    }catch{throw unavailable();}
+  }
+  private async fetchVerified(request:Request):Promise<Response>{
+    try{
+      const url=new URL(request.url);
+      if(url.origin!==this.options.origin||!['GET','HEAD'].includes(request.method)||url.search||url.hash||request.headers.has('x-tenant-id')||
+        request.headers.has('host')&&request.headers.get('host')!==url.host||!url.pathname.startsWith(MEDIA_EGRESS_PREFIX))return mediaDeliveryError(request);
+      await this.verifiedReady();const token=url.pathname.slice(MEDIA_EGRESS_PREFIX.length),p=await this.options.signer.verify(token,Math.floor(this.now()/1000));
+      if(!p?.purpose)return mediaDeliveryError(request);
+      const hash=await tokenHash(token),row=await this.sql('SELECT * FROM media_delivery_verified WHERE token_hash=? AND retired_at IS NULL',[hash])
+        .first<Issuance&{purpose:string;verification_id:string;ordinal:number}>();
+      if(!row||row.organization_id!==p.org||row.job_id!==p.job||row.asset_id!==p.asset||row.asset_hash!==p.hash||row.connection_generation!==p.generation||row.purpose!==p.purpose||row.kid!==p.kid||row.expires_at!==p.expires*1000||row.issued_at!==p.issued*1000||
+        this.options.allowedActors&&!this.options.allowedActors.has(row.actor_id))return mediaDeliveryError(request);
+      const l=this.lifecycle(p.org,p.job,row.actor_id),now=this.now();
+      // Charge a full 2 MB object read even for HEAD/range/error. Tiny ranges cannot amplify unbounded R2 work.
+      const reserved=await this.options.db.batch([
+        this.sql(`UPDATE media_delivery_verified SET total_requests=total_requests+1,reserved_bytes=reserved_bytes+2000000,
+          window_requests=CASE WHEN window_start<=? THEN 1 ELSE window_requests+1 END,window_start=CASE WHEN window_start<=? THEN ? ELSE window_start END
+          WHERE token_hash=? AND retired_at IS NULL AND expires_at>? AND reserved_bytes<=18000000 AND total_requests<100
+          AND (window_start<=? OR window_requests<10) AND ${l.query}`,[now-60000,now-60000,now,hash,now,now-60000,...l.args]),
+        this.sql("INSERT INTO media_delivery_verified_events SELECT ?,?,'reserved',?,? WHERE changes()=1",[crypto.randomUUID(),hash,request.method,now])]);
+      if(reserved[0]?.meta.changes!==1)return mediaDeliveryError(request,429);
+      const {photo,media}=this.stores({subject:row.actor_id,tokenId:'verified-media:'+hash}),proof=await photo.dispatchProof(p.org,p.job),item=this.item(proof.manifest,p.asset);
+      if(proof.digest!==row.manifest_digest||item.ordinal!==row.ordinal||item.assetSha256!==p.hash||item.purpose!==p.purpose||proof.manifest.connectionGeneration!==p.generation)return mediaDeliveryError(request);
+      const {asset,bytes}=await media.readAssetBytes(p.org,p.asset),evidence=await this.options.verification!.attestation(asset,this.options.synthetic===true);
+      if(!evidence||evidence.id!==row.verification_id||asset.sha256_hash!==p.hash)return mediaDeliveryError(request);
+      const fresh=await photo.dispatchProof(p.org,p.job),last=this.lifecycle(p.org,p.job,row.actor_id);await this.verifiedReady();
+      if(fresh.digest!==row.manifest_digest||!await this.options.signer.verify(token,Math.floor(this.now()/1000)))return mediaDeliveryError(request);
+      const recorded=await this.sql(`INSERT INTO media_delivery_verified_events SELECT ?,?,'verified',?,? WHERE ${fresh.fence.query} AND ${last.query}
+        AND EXISTS(SELECT 1 FROM media_delivery_verified WHERE token_hash=? AND retired_at IS NULL AND expires_at>?)
+        AND EXISTS(SELECT 1 FROM media_verifications WHERE id=? AND state='verified' AND expires_at>?)`,
+        [crypto.randomUUID(),hash,request.method,this.now(),...fresh.fence.args,...last.args,hash,this.now(),evidence.id,this.now()]).run();
+      if(recorded.meta.changes!==1||request.signal.aborted||!this.options.enabled()||!this.options.publishingEnabled?.()||p.expires*1000<=this.now())return mediaDeliveryError(request);
+      const headers=new Headers(mediaDeliveryError(request).headers),etag='"sha256-'+p.hash+'"';
+      headers.set('etag',etag);headers.set('content-type',asset.mime_type);headers.set('accept-ranges',p.purpose==='reel'?'bytes':'none');
+      headers.set('content-disposition',`inline; filename="${p.purpose==='reel'?'reel.mp4':'photo.jpg'}"`);
+      if(p.purpose!=='reel'&&request.headers.has('range'))return mediaDeliveryError(request);
+      const range=p.purpose==='reel'?boundedMediaRange(request,bytes.length,etag):{status:200 as const,start:0,end:bytes.length-1};
+      if(range.status===416){headers.set('content-range','bytes */'+bytes.length);headers.set('content-length','0');return new Response(null,{status:416,headers});}
+      if(range.status===206)headers.set('content-range',`bytes ${range.start}-${range.end}/${bytes.length}`);
+      headers.set('content-length',String(range.end-range.start+1));
+      return new Response(request.method==='HEAD'?null:bytes.slice(range.start,range.end+1) as BodyInit,{status:range.status,headers});
+    }catch{return mediaDeliveryError(request,503);}
   }
 }

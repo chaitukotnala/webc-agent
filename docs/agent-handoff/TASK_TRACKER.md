@@ -356,3 +356,18 @@ Historical DONE media rows describe local foundations, not durable/publishing ac
 | D6-VERIFY | DONE | 2026-10-27 final verification: populated migration, R2 guard, scheduler restrictions, video pins and zero real Meta calls verified through synthetic tests. No product fix required. |
 | D6-INDEPENDENT-QA | NOT_STARTED | Reproduce final checks; inspect parser resource bounds/unverified boundary, 0020 populated preservation, exact approvals, scoped service access, upload/provider uncertainty, pins and mobile journey. Developer evidence is not independent acceptance. |
 | D6-LIVE-ACTIVATION | BLOCKED | Trusted video decoder/transcoder and privacy pipeline, separately reviewed video capabilities/ranges, H031 prerequisites, current Instagram Login grant/app/account acceptance, operational budgets and explicit owner approval. No live transport, public R2 or deployed Cron. |
+
+## H1-H5 final engineering hardening (2026-10-27)
+
+| ID | Status | Scope / evidence |
+| --- | --- | --- |
+| H1-TRUSTED-JPEG | BLOCKED | Local candidate boundary, privacy envelope, durable exact-byte attestation and renewal implemented; full decoding/sRGB/orientation/privacy acceptance requires an audited external implementation. H031 remains fail-closed. See M3_H1_TRUSTED_JPEG_REPORT.md. |
+| H2-TRUSTED-VIDEO | BLOCKED | Local isolated protocol, policy/provenance and bounded interruption recovery implemented; full decode/transcode/privacy service absent. Provider remains unaccepted. See M3_H2_TRUSTED_VIDEO_REPORT.md. |
+| H1-H2-LOCAL-FOUNDATION | DONE | Authorized fallback scope: 16/16 focused verification tests, including private R2 integrity, rollback/response loss, renewal, privacy envelope and unavailable-provider denial. Positive decoder evidence is synthetic, never real processing acceptance. |
+| H3-SECURE-DELIVERY | DONE | Local foundation only: exact photo/carousel/Reel capabilities, bounded ranges, durable budgets and all authorization gates. All 20 verified-delivery tests pass in final 332-test check. Runtime cloud composition and real Meta retrieval remain blocked. |
+| H4-INTEGRATION | DONE | Developer scope: final check 332/332, browser 26/26, integrated Studio 13/13, focused combined 61/61, renewal 16/16, smoke/staging/diff PASS. Populated 0021/0022 preservation passes. Initial failures documented in H4; independent QA remains separate. |
+| H5-OPERATIONS | DONE | Local safeguards and runbook: persistent fairness/backoff, bounded stale-run reconciliation, owner diagnostics/maintenance; focused/full tests pass. Cloud resource/cost/alerting acceptance and configuration remain blocked. |
+| H-HARDENING-INDEPENDENT-QA | NOT_STARTED | Fresh independent review of evidence semantics, all new gates/migrations/lease races, capability binding/ranges and operational budgets; reproduce final developer checks. See M3_HARDENING_FINAL_HANDOFF.md. |
+| H-HARDENING-LIVE-ACTIVATION | BLOCKED | Trusted JPEG/video services, accepted runtime composition, current Meta/account fetch acceptance, URL-log protection, capacity/cost limits, independent QA and explicit owner configuration/activation approval. No remote/Git actions authorized. |
+
+Architecture decision: docs/M3_HARDENING_ARCHITECTURE.md. Actual HEAD/upstream f9bb891; owner files preserved.
