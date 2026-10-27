@@ -4,12 +4,13 @@ import { readFile, mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { build } from 'vite';
+import { stagingWebDirectory, validateOwnerPublishableKey } from './staging-build-config.ts';
 
 const args = process.argv.slice(2);
 assert.ok(args.length === 0 || (args.length === 2 && args[0] === '--owner-config'), 'Only --owner-config <path> is supported');
 const configPath = args[1] ?? 'infra/cloudflare/wrangler.staging.json';
 if (args.length) assert.equal(resolve(configPath), resolve('infra/cloudflare/wrangler.staging.owner.json'));
-const config = JSON.parse(await readFile(configPath, 'utf8'));
+const config = JSON.parse((await readFile(configPath, 'utf8')).replace(/^\uFEFF/, ''));
 // Reject secret fields before Wrangler can print binding values, including in the ignored owner copy.
 const publicVars = new Set(['APP_ENV', 'APP_ORIGIN', 'CLERK_AUDIENCE', 'CLERK_ISSUER',
   'STAGING_ALLOWED_USER_IDS', 'INSTAGRAM_OAUTH_ENABLED', 'INSTAGRAM_CALLBACKS_ENABLED',
@@ -26,7 +27,19 @@ assert.equal(config.assets.run_worker_first, true);
 assert.equal(config.observability.enabled, false);
 assert.equal(config.d1_databases.length, 1);
 assert.equal(config.d1_databases[0].database_name, 'webc-agent-staging');
-assert.equal(config.vars.INSTAGRAM_OAUTH_ENABLED, 'false', 'Build with OAuth disabled; activation is a separate approval');
+if (args.length === 0) {
+  assert.equal(
+    config.vars.INSTAGRAM_OAUTH_ENABLED,
+    'false',
+    'Synthetic staging must keep OAuth disabled'
+  );
+} else {
+  assert.equal(
+    config.vars.INSTAGRAM_OAUTH_ENABLED,
+    'true',
+    'Owner staging must preserve approved Instagram OAuth'
+  );
+}
 assert.equal(config.vars.INSTAGRAM_CALLBACKS_ENABLED, 'false');
 assert.notEqual(config.vars.INSTAGRAM_MEDIA_EGRESS_ENABLED, 'true', 'Media delivery requires separate review and activation');
 assert.notEqual(config.vars.INSTAGRAM_PUBLISHING_ENABLED, 'true', 'Real publishing remains unavailable');
@@ -48,18 +61,18 @@ assert.equal(config.vars.INSTAGRAM_REDIRECT_URI, origin + '/oauth/instagram/call
 // Use an isolated env directory and explicit public compile-time values. No apps/web/.env is loaded.
 const envDir = resolve('work/staging/empty-env');
 await mkdir(envDir, { recursive: true });
-const publishableKey = args.length ? process.env.STAGING_CLERK_PUBLISHABLE_KEY :
+const publishableKey = args.length ? validateOwnerPublishableKey(process.env.STAGING_CLERK_PUBLISHABLE_KEY, config.vars.CLERK_ISSUER) :
   'pk_test_' + Buffer.from('webc-staging-synthetic.clerk.accounts.dev$').toString('base64');
 assert.ok(publishableKey?.startsWith('pk_test_'), 'A Clerk development publishable key is required');
 await build({ configFile: false, root: resolve('apps/web'), envDir,
   define: {
     'import.meta.env.VITE_API_URL': JSON.stringify(origin),
     'import.meta.env.VITE_CLERK_PUBLISHABLE_KEY': JSON.stringify(publishableKey)
-  }, build: { outDir: resolve('work/staging/web'), emptyOutDir: true, sourcemap: false } });
+  }, build: { outDir: resolve(stagingWebDirectory(Boolean(args.length))), emptyOutDir: true, sourcemap: false } });
 const env = Object.fromEntries(['PATH', 'SystemRoot', 'TEMP', 'TMP', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'ComSpec']
   .filter(name => process.env[name]).map(name => [name, process.env[name]]));
 const result = spawnSync(process.execPath, ['node_modules/wrangler/bin/wrangler.js', 'deploy', '--dry-run',
-  '--config', configPath, '--outdir', 'work/staging/worker'], { stdio: 'inherit',
+  '--config', configPath, '--assets', stagingWebDirectory(Boolean(args.length)), '--outdir', 'work/staging/worker'], { stdio: 'inherit',
   env: { ...env, CI: 'true', WRANGLER_SEND_METRICS: 'false',
     WRANGLER_LOG_PATH: resolve('.wrangler/logs'), XDG_CONFIG_HOME: resolve('.wrangler/config') } });
 if (result.error) throw result.error;

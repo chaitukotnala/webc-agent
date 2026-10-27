@@ -1,3 +1,7 @@
+## STAGING-CLERK-REPAIR — 2026-10-27
+
+IN_PROGRESS: confirmed deployed synthetic Clerk key. Isolate synthetic build output, validate owner key against issuer, prepare corrected assets and run checks. Earlier explicit no-Worker-deployment instruction remains in force; deployment approval is required after preparation. Preserve owner configuration and existing OAuth settings.
+
 # Task tracker
 
 ## D6 final verification — 2026-10-27
