@@ -18,7 +18,7 @@ export class ProcessorAuthorization {
   if(!['local','staging'].includes(environment))throw new Error('Processor configuration unavailable');
   this.environment=environment;this.keys=keys;this.replay=replay;this.authorized=authorized;this.now=now;
  }
- async consume(grant:ProcessorGrant,signature:string,source:Uint8Array){
+ private async validate(grant:ProcessorGrant,signature:string,source:Uint8Array){
   const g=Object.freeze({...grant}),bytes=source.slice(),key=this.keys.get(g.keyId);
   const fresh=()=>Number.isSafeInteger(g.issuedAt)&&g.issuedAt>=Math.floor(this.now()/1000)-30&&g.issuedAt<=Math.floor(this.now()/1000)+5;
   const liveKey=()=>!!key&&this.keys.get(g.keyId)===key&&Number.isFinite(key.notAfter)&&key.notAfter>this.now();
@@ -30,6 +30,14 @@ export class ProcessorAuthorization {
   if(!await crypto.subtle.verify('HMAC',key!.key,mac,new TextEncoder().encode(canonical(g))))throw new Error('Processor authorization rejected');
   const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');
   if(digest!==g.sourceHash||!await this.authorized(g))throw new Error('Processor authorization rejected');
+  return {g,fresh,liveKey};
+ }
+ async recheck(grant:ProcessorGrant,signature:string,source:Uint8Array){
+  const {fresh,liveKey}=await this.validate(grant,signature,source);
+  if(!fresh()||!liveKey())throw new Error('Processor authorization rejected');
+ }
+ async consume(grant:ProcessorGrant,signature:string,source:Uint8Array){
+  const {g,fresh,liveKey}=await this.validate(grant,signature,source);
   await this.replay.claim(g.nonce,g.issuedAt);
   // Store latency or revocation cannot extend authority; consumed nonce is never refunded.
   if(!await this.authorized(g)||!liveKey()||!fresh())throw new Error('Processor authorization rejected');

@@ -1,16 +1,16 @@
-# Current checkpoint — M3-F9 preparation only
+# Current checkpoint — M3-F9A local cloud processor integration verified; activation blocked
 
-Checkpoint **F9-PREP-01**, 2026-11-01 (Asia/Calcutta), Codex. Branch m3-ai-content-studio; unchanged HEAD bf651a66728e667e13d2896d7583652b263fa39e. Owner explicitly authorizes preparation only and defers independent QA. Existing F7 and owner changes remain uncommitted and preserved.
+Checkpoint **F9A-LOCAL-02**, 2026-11-02 (Asia/Calcutta), GitHub Copilot. Branch `m3-ai-content-studio`, HEAD `e827654` (`feat: M3-F7 processor security and F9 staging preparation (QA pending)`). F9A implementation and handoff updates are uncommitted; nothing staged. Owner `.gitignore` and untracked `.vscode/settings.json` are preserved and untouched. No deployment, remote migration, Cloud Run/Google/Cloudflare resource creation, billing, secret installation, commit, push, media egress or publishing.
 
-**M3-F9-PREP DONE (local preparation); actual staging activation BLOCKED.** Added an inert staging processor plan, fixed-path offline validator/migration pins, five adversarial preparation tests and an activation runbook covering IAM/config/secrets, migration sequencing, diagnostics, verification, rollback and per-action owner approvals. No runtime consumes the plan; validation always returns activationReady=false.
+**M3-F9A local integration DONE (developer verification); cloud activation BLOCKED.** Added explicit staging client composition, Google ID-token verification, bounded Cloud Run HTTP gateway, dedicated D1 authorization/replay RPC, and post-decode authorization/cancellation recheck. No main application route is wired; decoder adapter is absent; results stay `unaccepted` / `publishEligible:false`.
 
-Fresh results: focused 5/5; F6/F7/staging compatibility 26/26; boundaries/typecheck/diff PASS. Logs: work/m3-f9-prep/. Full/UI/Studio/native suites not rerun under owner's focused-test instruction; historical F7 results are not claimed as new.
+Fresh results in `work/m3-f9a/`: focused F9A 7/7; `npm run check` 377/377 (zero failures/skips/cancellations; boundaries/typecheck/Worker/Vite builds PASS); UI 26/26; integrated Studio 13/13; synthetic smoke, staging dry-run and `git diff --check` PASS. No real Google OIDC, Cloud Run, remote D1 or Meta calls. Checked-in templates keep gateway and authority disabled, staging egress/publishing false, and placeholders only; deployed staging state was not remotely inspected.
 
-F7 remains IN_PROGRESS: Linux isolation, real cloud IAM/replay/recovery, hosting adapter and accepted all-writer barrier remain pending. **F8 QA DEFERRED BY OWNER**, not passed or waived. No cloud readiness or production readiness claim. No remote inventory, secrets inspection, deployment, migration, IAM/resource change, commit/push/merge, activation or M4.
+F7 remains IN_PROGRESS overall; F8 independent QA remains deferred/not accepted. External `SubjectTokenIssuer` is still unimplemented/unconfigured. Linux decoder isolation, exact broker image execution, real WIF/IAM and deployed shared-D1 replay/recovery, and an accepted all-writer quiescence barrier remain blockers. Media egress, live publishing, first Instagram photo and M4 remain NO-GO.
 
-Next: owner reviews [F9 preparation runbook](../M3_F9_STAGING_PROCESSOR_ACTIVATION_PREP.md), selects/approves resource/network/budget/issuer constraints, supplies a Linux runtime and schedules F8 when ready. Implement/review missing hosting integration before any activation approval. Every external/destructive action requires its own explicit approval.
+Report: [M3_F9A_CLOUD_PROCESSOR_INTEGRATION_REPORT.md](../M3_F9A_CLOUD_PROCESSOR_INTEGRATION_REPORT.md). Exact next step: owner reviews unresolved OIDC/IAM and Linux isolation requirements, then separately authorizes an architecture/acceptance plan and independent F8/Linux verification. No cloud activation is implied.
 
-Files added: infra/processor/staging-prep.json; scripts/processor-staging-preflight.mjs; tests/processor-staging-preflight.test.mjs; docs/M3_F9_STAGING_PROCESSOR_ACTIVATION_PREP.md. Updated only the three handoff documents. Application code, SQL, dependency files, owner configuration and OAuth unchanged during F9-PREP.
+Historical F9 preparation checkpoint follows.
 
 Historical checkpoints follow unchanged.
 
@@ -777,7 +777,7 @@ Remote tracking: up to date with origin/m3-ai-content-studio.
 - H028-B1 is ready for owner review and commit.
 - Next scheduled task is **H028-B2: Real Photo Approvals, Manifest Binding, and Job Queue**.
 
-## F7-LOCAL-01 � active increment, 2026-11-01
+## F7-LOCAL-01 � active increment, 2026-11-01
 Codex: M3-F7 IN_PROGRESS on bf651a6. Preserve owner changes. Design recorded; local verification pending; no Docker/Podman. No deployment or M4.
 
 F7-LOCAL-02 partial increment: additive 0024 shared replay table, server-only replay/authorization modules and focused tests added. Replay 2/2 and typecheck pass. Not integrated with F6 transport. Container/cloud/recovery/full regression remain pending; no completion claim.

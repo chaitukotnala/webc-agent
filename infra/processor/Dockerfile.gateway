@@ -1,0 +1,11 @@
+# Owner must provide an approved immutable Node 24 Linux image@sha256 digest.
+ARG NODE_IMAGE
+FROM ${NODE_IMAGE}
+WORKDIR /opt/processor
+# Build context is a dedicated staging directory, never the repository or credential directories.
+COPY gateway.mjs ./gateway.mjs
+# No decoder adapter is bundled by default: readiness/processing fails closed.
+USER 65532:65532
+ENV NODE_ENV=production
+EXPOSE 8080
+ENTRYPOINT ["node","gateway.mjs"]

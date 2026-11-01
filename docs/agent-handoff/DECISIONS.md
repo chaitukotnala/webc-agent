@@ -1267,7 +1267,7 @@ Record F6-LOCAL-02 evidence in M3_F6_TRUSTED_PROCESSOR_IMPLEMENTATION_REPORT.md.
 
 D053 final verification: 354/354 full repository tests, 26/26 UI, 13/13 Studio, 11/11 native processor, 6/6 service security, 1/1 real authenticated HTTP/R2/D1 scenario, six Chromium decodes; zero failed/skipped/cancelled in final test runs. Smoke, staging dry-run, health and diff pass. Initial failures/aborted runs and unsupported container/cloud checks remain documented. No actual Meta requests or remote changes. Next: independent local QA; deployment and first publication NO-GO.
 
-## D054 � F7 security boundaries (2026-11-01)
+## D054 � F7 security boundaries (2026-11-01)
 Owner F7 brief authorizes local implementation of docs/M3_F7_IMPLEMENTATION_DESIGN.md. Reuse D1 for atomic replay, keep credentials outside decoder-only disposable containers, require externally configured WIF issuer for Cloud Run and trusted quiescence before raw quota release. No lease-expiry-as-cancellation assumption. All deployment/provider acceptance remains blocked pending execution evidence and independent review.
 
 ## D055 — F7 local broker, shared replay and conditional infrastructure acceptance (2026-11-01)
@@ -1291,3 +1291,15 @@ Keep the plan separate from deployable manifests. Fixed-path offline validation 
 Wrangler migration listing may initialize tracking state, and apply processes all pending migrations: both require explicit remote approval, with exact inventory and recovery bookmark before mutation. No automatic down migration or database restore. Cloud decoder-only artifacts cannot be treated as HTTP brokers; no accepted Cloud Run sandbox/D1 bridge exists yet. Deployment commands are conditional NOT EXECUTED outlines in the runbook, not permission or a complete service manifest.
 
 Evidence: focused preparation 5/5, scoped F6/F7/staging regression 26/26, boundary/type/diff PASS; work/m3-f9-prep/. Per owner direction, no repeated full 370-test/UI/Studio run for inert prep. See ../M3_F9_STAGING_PROCESSOR_ACTIVATION_PREP.md for exact files, sources, configuration, monitoring, rollback and every external-action approval gate. Actual staging activation remains BLOCKED; QA remains deferred, F7 IN_PROGRESS, no M4.
+
+## D057 — F9A Cloud Run gateway and shared D1 authority remain locally verified only (2026-11-02)
+
+Checkpoint F9A-LOCAL-02 on `m3-ai-content-studio`, HEAD `e827654`. This records local implementation under the F7/F9 authorization boundaries; it is not approval for cloud resources, billing, secrets, migration, deployment or provider activation.
+
+Use the explicit `stagingProcessorClient` composition with injected `SubjectTokenIssuer`; exchange that subject token through fixed Google STS and IAM Credentials endpoints, and require a Google-signed Cloud Run audience token at the bounded HTTP gateway. Keep the Cloud Run broker separate from the decoder. Perform owner/job/lease/tenant authorization and durable nonce consumption through the dedicated D1 authority before processing, then recheck authorization, key freshness and cancellation after decoder return. A failed/missing authority, disabled config, missing decoder or expired key must fail closed. Keep results `unaccepted` and `publishEligible:false`; do not wire the client into the main Worker route.
+
+The external OIDC issuer is deliberately unresolved: no approved issuer, token source, WIF provider mapping or service-account impersonation trust is configured. The issuer is an injected interface, and synthetic identity tests do not establish Google IAM acceptance. Linux isolation is also unresolved: no immutable reviewed image was executed, no accepted decoder adapter is present, and no Linux sandbox probes, SBOM or independent F8 review were completed. Gateway/container templates are examples, not evidence that Cloud Run or its decoder is safely deployed.
+
+Evidence: seven focused F9A tests pass; `npm run check` 377/377; UI 26/26; Studio 13/13; synthetic smoke, staging dry-run and `git diff --check` pass. Checked-in templates keep the processor authority disabled and Instagram media egress/publishing false. No remote state was queried. See [F9A integration report](../M3_F9A_CLOUD_PROCESSOR_INTEGRATION_REPORT.md).
+
+Consequences: local integration work is complete, but F7 remains IN_PROGRESS, F8 remains deferred/not accepted, and F9A cloud activation remains BLOCKED. Require owner-selected OIDC/WIF design, least-privilege IAM, exact Linux artifact isolation evidence, independent QA and separate per-action approval before any cloud action. No media egress, live publishing, first Instagram photo or M4.

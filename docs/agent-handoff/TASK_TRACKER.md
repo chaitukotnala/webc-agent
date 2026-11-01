@@ -437,7 +437,7 @@ M3-F6-LOCAL DONE (developer): authenticated local native service, raw/new privat
 
 M3-F6-INDEPENDENT-QA NOT_STARTED: review new code/migration/runtime with report evidence. M3-F6-CONTAINER BLOCKED: no Docker/Podman; Linux confinement, broker/codec separation, image SBOM and executed artifact acceptance required. M3-F6-CLOUD BLOCKED: owner host/budget/identity choice, shared durable replay, configuration and separate remote authorizations. M3-F6-RETENTION NOT_STARTED: safe quiescence-based raw-quota release; current discard holds quota conservatively. M3-F6 overall PARTIAL under original container acceptance. Deployment/first photo NO-GO; no M4, commit, deployment or remote mutation.
 
-## F7-LOCAL-01 — 2026-11-01
+## F7-LOCAL-01 ï¿½ 2026-11-01
 M3-F7 IN_PROGRESS: local isolation/auth/shared replay/recovery hardening under owner brief. Design: ../M3_F7_IMPLEMENTATION_DESIGN.md. Container execution BLOCKED: Docker/Podman absent. Required checks pending. No remote changes.
 
 F7-LOCAL-02: M3-F7 IN_PROGRESS. Shared replay focused tests 2/2 PASS; typecheck PASS. Authorization tests in work/m3-f7/authorization.log. Next: integrate authorization/replay into broker, isolated decoder harness, WIF transport and quiescence recovery, then required full checks.
@@ -447,3 +447,13 @@ M3-F7 IN_PROGRESS: takeover verified bf651a6; preserved prior edits. Existing au
 
 ## F9-PREP-01 - 2026-11-01
 M3-F9-PREP IN_PROGRESS under owner preparation-only instruction. Preserve F7. Claiming inert configuration, offline migration preflight and activation runbook. F8 QA deferred by owner; F7 infrastructure blockers unchanged. No remote actions.
+
+## F9A-LOCAL-01 - 2026-11-02
+M3-F9A local integration DONE (developer verification) on e827654: explicit staging client, Google ID-token verification, bounded Cloud Run HTTP gateway, shared D1 authorization/replay RPC, and post-decode authorization/cancellation fence. Focused 7/7; `npm run check` 377/377; UI 26/26; Studio 13/13; synthetic smoke, staging dry-run and diff check PASS. Report: `docs/M3_F9A_CLOUD_PROCESSOR_INTEGRATION_REPORT.md`. No main route/decoder activation; no external issuer, real IAM/WIF or Linux execution claimed.
+
+| ID | Status | Acceptance / evidence |
+|---|---|---|
+| M3-F9A-LOCAL-INTEGRATION | DONE (developer) | Seven focused F9A tests and full 377-test check pass; UI 26/26, Studio 13/13, synthetic smoke, staging dry-run and diff check pass. Synthetic integration verifies pre/post-decode authority and revocation. |
+| M3-F9A-OIDC-IAM | BLOCKED | Owner-selected external OIDC issuer/subject token, WIF trust mapping, least-privilege service-account impersonation, Cloud Run audience/invoker/ingress and real end-to-end acceptance are not configured or tested. |
+| M3-F9A-LINUX-ISOLATION | BLOCKED | No reviewed immutable Linux broker image, accepted decoder adapter, executed container probes, effective sandbox evidence, SBOM or independent F8 acceptance. |
+| M3-F9A-ACTIVATION | BLOCKED | Cloud resources, billing, secrets, remote migrations and deployment require separate owner approval; F7/F8 prerequisites and all-writer barrier remain unresolved. |

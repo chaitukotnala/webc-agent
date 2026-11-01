@@ -12,8 +12,8 @@ export interface IsolatedJpegDecoder {
  decode(bytes:Uint8Array,signal?:AbortSignal):Promise<NormalizedCandidate>;
 }
 export class ProcessorBroker {
- private authorization:ProcessorAuthorization;private decoder:IsolatedJpegDecoder;
- constructor(authorization:ProcessorAuthorization,decoder:IsolatedJpegDecoder){
+ private authorization:Pick<ProcessorAuthorization,'consume'> & Partial<Pick<ProcessorAuthorization,'recheck'>>;private decoder:IsolatedJpegDecoder;
+ constructor(authorization:Pick<ProcessorAuthorization,'consume'> & Partial<Pick<ProcessorAuthorization,'recheck'>>,decoder:IsolatedJpegDecoder){
   this.authorization=authorization;this.decoder=decoder;
  }
  async process(grant:ProcessorGrant,signature:string,source:Uint8Array,signal?:AbortSignal){
@@ -26,6 +26,8 @@ export class ProcessorBroker {
   if(result.sourceHash!==snapshot.sourceHash||result.policy!==snapshot.policy||
    result.providerVersion!==snapshot.processorVersion||result.assurance!=='unaccepted'||
    result.publishEligible!==false||result.outputHash!==await computeMediaHash(result.bytes))throw new Error('Processor result rejected');
+  await this.authorization.recheck?.(snapshot,signature,bytes);
+  if(signal?.aborted)throw new Error('Processor request canceled');
   return result;
  }
 }

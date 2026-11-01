@@ -1,0 +1,53 @@
+# Template only. Replace REQUIRED values after owner approval and offline review.
+# Does not establish read-only filesystem/network isolation for a decoder.
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: webc-processor-staging
+  annotations:
+    run.googleapis.com/maxScale: '1'
+    run.googleapis.com/ingress: internal
+    run.googleapis.com/invoker-iam-disabled: 'false'
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: '0'
+        autoscaling.knative.dev/maxScale: '1'
+        run.googleapis.com/execution-environment: gen2
+    spec:
+      serviceAccountName: REQUIRED_STAGING_RUNTIME_SERVICE_ACCOUNT
+      containerConcurrency: 1
+      timeoutSeconds: 10
+      containers:
+        - image: REQUIRED_REVIEWED_BROKER_IMAGE_DIGEST
+          ports:
+            - containerPort: 8080
+          resources:
+            limits:
+              cpu: '1'
+              memory: 512Mi
+          startupProbe:
+            tcpSocket:
+              port: 8080
+          livenessProbe:
+            tcpSocket:
+              port: 8080
+          volumeMounts:
+            - name: config
+              mountPath: /var/run/processor
+            - name: grant
+              mountPath: /var/run/secrets/processor-grant
+      volumes:
+        - name: config
+          secret:
+            secretName: REQUIRED_REVIEWED_STAGING_CONFIG
+            items:
+              - key: REQUIRED_PINNED_VERSION
+                path: config.json
+        - name: grant
+          secret:
+            secretName: REQUIRED_STAGING_GRANT_SECRET
+            items:
+              - key: REQUIRED_PINNED_VERSION
+                path: key

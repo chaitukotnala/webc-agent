@@ -5,11 +5,12 @@
   "license": "UNLICENSED",
   "type": "module",
   "dependencies": {
-    "@modelcontextprotocol/server": "2.3.1",
-    "@aiwebc/security": "*",
-    "@aiwebc/integrations": "*",
-    "zod": "4.6.7",
+    "@aiwebc/data": "*",
     "@aiwebc/identity": "*",
-    "@aiwebc/data": "*"
+    "@aiwebc/integrations": "*",
+    "@aiwebc/security": "*",
+    "@modelcontextprotocol/server": "2.3.1",
+    "jose": "6.2.13",
+    "zod": "4.6.7"
   }
 }
