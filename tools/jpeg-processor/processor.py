@@ -1,7 +1,7 @@
 """Local isolated-process candidate implementation. Never issues trusted attestations.
 
 Run only on synthetic fixtures until deployment isolation and provenance are accepted.
-Pillow 12.3.0; native codec versions are recorded in test evidence.
+Pillow 13.0.0; native codec versions are recorded in test evidence.
 """
 import hashlib
 import io
@@ -17,7 +17,7 @@ Image.MAX_IMAGE_PIXELS = PIXELS
 ImageFile.LOAD_TRUNCATED_IMAGES = False
 warnings.simplefilter('error', Image.DecompressionBombWarning)
 POLICY = 'jpeg-srgb-normalize-v1'
-VERSION = 'pillow-12.3.0-poc-1'
+VERSION = 'pillow-13.0.0-f6-1'
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
@@ -88,7 +88,7 @@ def verify_output(data, expected_hash, width, height):
     return {'decoded': True, 'privacy': True, 'hashMatches': True, 'width': width, 'height': height}
 
 def normalize(data):
-    if Image.__version__ != '12.3.0' or features.version('libjpeg_turbo') != '3.1.4.1' or features.version('littlecms2') != '2.19':
+    if Image.__version__ != '13.0.0' or features.version('libjpeg_turbo') != '3.2.0' or features.version('littlecms2') != '2.19':
         raise ValueError('unaccepted_runtime_version')
     envelope(data)
     with Image.open(io.BytesIO(data), formats=['JPEG']) as opened:

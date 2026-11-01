@@ -1,3 +1,14 @@
+# Current checkpoint — M3-F6 local processor integration
+
+Checkpoint F6-LOCAL-02, 2026-11-01, Codex. Baseline d6d4ef2; branch m3-ai-content-studio. Local implementation verified; infrastructure acceptance remains PARTIAL/BLOCKED. No remote actions or commits. Preserve owner .gitignore/.vscode and ignored configurations.
+
+Implemented owner-authorized raw journal, authenticated fixed-endpoint service, new private R2 derivative, immutable D1 evidence and existing-photo preview wrapper. Existing H1-stripped media without colour provenance fails closed. Candidate evidence is not trusted publishing evidence; acceptedMediaProviders remains empty. Pillow upgraded locally to 13.0.0 / libjpeg-turbo 3.2.0 / LittleCMS 2.19, pinned wheel hashes and Docker base input; no global Python modification.
+
+Processor 11/11, service 6/6, real HTTP/R2/D1 integration 1/1 and Chromium six decodes pass on the new runtime; Studio rerun 13/13. Final npm run check: 354/354, zero failures/skips/cancellations; boundaries/typecheck/builds PASS. UI 26/26, Studio 13/13, smoke/staging dry-run/diff PASS. Final evidence: work/m3-f6/check-bounded.log and M3_F6_TRUSTED_PROCESSOR_IMPLEMENTATION_REPORT.md.
+
+Remaining: container execution/native isolation, broker/decoder secret separation, cloud IAM/shared replay configuration and independent QA. No cloud activation, remote migration, egress, publishing, callbacks, Cron or M4. See report for safety gates and exact local changes. Historical checkpoints below are preserved.
+
+---
 # Current state — M3 final five: local implementation verified, live gates remain closed
 
 Checkpoint M3-FINAL-FIVE, 2026-10-27 (Asia/Calcutta), Codex. Branch m3-ai-content-studio; baseline HEAD 4e613c1. Preserved prior H1 and owner changes. No commit/push/deploy, billing, remote migration/object mutation, account change or real publishing.
