@@ -18,7 +18,7 @@
     "dev": "node scripts/wrangler.mjs dev",
     "web:dev": "npm run dev --workspace @aiwebc/web",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "test": "node --experimental-strip-types --test --test-concurrency=2 tests/*.test.ts",
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "check": "npm run check:boundaries && npm run typecheck && npm test && npm run build",
     "build": "node scripts/wrangler.mjs build && npm run build --workspace @aiwebc/web",

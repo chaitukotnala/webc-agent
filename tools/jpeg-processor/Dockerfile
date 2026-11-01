@@ -5,7 +5,7 @@ WORKDIR /opt/processor
 COPY wheelhouse/ /wheels/
 COPY requirements.lock /wheels/requirements.lock
 RUN python -m pip install --no-index --find-links=/wheels --require-hashes -r /wheels/requirements.lock
-COPY processor.py service.py worker.py health.py ./
+COPY processor.py service.py worker.py runtime.py health.py ./
 USER 65532:65532
 ENV PYTHONDONTWRITEBYTECODE=1
 HEALTHCHECK --interval=60s --timeout=5s CMD ["python", "-B", "health.py"]

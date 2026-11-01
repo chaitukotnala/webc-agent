@@ -28,3 +28,24 @@ The service requires PROCESSOR_KEY_FILE (32 binary bytes), PROCESSOR_ENV=local, 
 Prepare a dedicated build context containing Dockerfile, processor.py, service.py, worker.py, health.py, requirements.lock and wheelhouse containing exactly the Linux wheel named in build-inputs.json. Verify its SHA-256 before copying. Build with `docker build --platform linux/amd64 --network=none -t webc-jpeg-f6-local CONTEXT`. The base image must already be available for an entirely offline build. No floating base tag or online pip resolution is used.
 
 Smoke the offline health probe with `docker run --rm --network=none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m --memory=512m --cpus=1 --pids-limit=32 --cap-drop=ALL --security-opt=no-new-privileges --entrypoint python webc-jpeg-f6-local -B health.py`. Use the same controls for synthetic corpus/service tests inside the container, with read-only fixture/key mounts and a dedicated writable nonce volume. The service listens only on container loopback. Do not publish a host port or expose it to the internet. Future cloud transport, TLS/IAM, durable shared replay storage and native syscall containment need independent review. Pinning inputs alone does not prove bit-for-bit reproducibility or isolation.
+
+## F7 broker and decoder preparation
+
+See ../../docs/M3_F7_SECURE_PROCESSOR_INFRASTRUCTURE_REPORT.md for the verification ledger and gates. F7 remains incomplete against container/cloud acceptance. No application route activates these capabilities.
+
+The F6 Docker build context must now also include runtime.py. For the decoder-only image, use a separate context containing Dockerfile.decoder, processor.py, runtime.py, worker.py, decoder.py, health.py, requirements.lock and the previously hash-verified Linux wheelhouse. The image excludes service.py and receives no signing key, nonce database, bearer token, storage credentials, bind mount or Docker socket.
+
+After approval of a local Linux runtime and review of the existing pinned inputs, build offline with Dockerfile.decoder and record the resulting image digest. Supply only an already-available image@sha256 digest to container_probe.py. The runner uses confirmed create, attached start, no network, read-only root, UID/GID 65532, no capabilities, no-new-privileges, bounded tmpfs, memory/swap/CPU/PID/file-descriptor limits, bounded byte output and a wall deadline. It removes the daemon-owned container and checks absence. Failed/uncertain creation or cleanup is not evidence of quiescence.
+
+Local synthetic verification commands from the repository root:
+
+```powershell
+$env:JPEG_PYTHON=(Resolve-Path 'work/m3-f6/runtime/Scripts/python.exe').Path
+& $env:JPEG_PYTHON -B -m unittest discover -s tools/jpeg-processor -p 'test_*.py'
+node --experimental-strip-types --test tools/jpeg-processor/broker-integration.test.ts
+node --experimental-strip-types --test tools/jpeg-processor/broker-transport.test.ts tools/jpeg-processor/f7-adversarial.test.ts
+# Requires a reviewed Linux image already present; NOT executed on this Windows host:
+# python tools/jpeg-processor/container_probe.py IMAGE@sha256:DIGEST
+```
+
+The byte protocol is a four-byte network-order receipt length, bounded JSON receipt, then bounded JPEG bytes. decoder.py checks the pinned runtime, runs normalization and fresh-process verification, and reports only sanitized failures. The Windows test bridge intentionally has no inherited processor credentials, but it is not a security sandbox. Cloud Run hosting must not assume Docker CLI flags are available; IAM-protected broker hosting and a separately accepted decoder sandbox remain deployment gates.

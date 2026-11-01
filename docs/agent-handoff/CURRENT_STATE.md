@@ -1,3 +1,37 @@
+# Current checkpoint — M3-F9 preparation only
+
+Checkpoint **F9-PREP-01**, 2026-11-01 (Asia/Calcutta), Codex. Branch m3-ai-content-studio; unchanged HEAD bf651a66728e667e13d2896d7583652b263fa39e. Owner explicitly authorizes preparation only and defers independent QA. Existing F7 and owner changes remain uncommitted and preserved.
+
+**M3-F9-PREP DONE (local preparation); actual staging activation BLOCKED.** Added an inert staging processor plan, fixed-path offline validator/migration pins, five adversarial preparation tests and an activation runbook covering IAM/config/secrets, migration sequencing, diagnostics, verification, rollback and per-action owner approvals. No runtime consumes the plan; validation always returns activationReady=false.
+
+Fresh results: focused 5/5; F6/F7/staging compatibility 26/26; boundaries/typecheck/diff PASS. Logs: work/m3-f9-prep/. Full/UI/Studio/native suites not rerun under owner's focused-test instruction; historical F7 results are not claimed as new.
+
+F7 remains IN_PROGRESS: Linux isolation, real cloud IAM/replay/recovery, hosting adapter and accepted all-writer barrier remain pending. **F8 QA DEFERRED BY OWNER**, not passed or waived. No cloud readiness or production readiness claim. No remote inventory, secrets inspection, deployment, migration, IAM/resource change, commit/push/merge, activation or M4.
+
+Next: owner reviews [F9 preparation runbook](../M3_F9_STAGING_PROCESSOR_ACTIVATION_PREP.md), selects/approves resource/network/budget/issuer constraints, supplies a Linux runtime and schedules F8 when ready. Implement/review missing hosting integration before any activation approval. Every external/destructive action requires its own explicit approval.
+
+Files added: infra/processor/staging-prep.json; scripts/processor-staging-preflight.mjs; tests/processor-staging-preflight.test.mjs; docs/M3_F9_STAGING_PROCESSOR_ACTIVATION_PREP.md. Updated only the three handoff documents. Application code, SQL, dependency files, owner configuration and OAuth unchanged during F9-PREP.
+
+Historical checkpoints follow unchanged.
+
+---
+
+# Current checkpoint — M3-F7 local security implementation
+
+Checkpoint **F7-LOCAL-03**, 2026-11-01 (Asia/Calcutta), Codex. Branch `m3-ai-content-studio`, unchanged HEAD `bf651a66728e667e13d2896d7583652b263fa39e`. Preserved prior unfinished F7 and owner changes. No commit/push/merge/deploy, remote migration, cloud provisioning, credential/configuration change or real publishing.
+
+**M3-F7 IN_PROGRESS overall; Linux and cloud operational acceptance BLOCKED.** Locally implemented: current-owner/job/lease-bound authenticated broker, signed request/response binding, atomic shared D1 replay with actual persisted-runtime restart, inactive WIF/IAM transport, credential-free decoder protocol/container runner, raw-write reconciliation, permanent tombstones and explicitly quiescence-gated raw quota release. Candidate evidence remains unaccepted; no trusted provider or application route activated.
+
+Final verification: **npm run check PASS: 370/370, zero failures/skips/cancellations; boundaries, typecheck and Worker/Vite builds PASS**; UI 26/26, Studio 13/13, Python 20/20, final F6/F7 genuine integration/adversarial checks 6/6, six Chromium decodes, synthetic smoke and diff check PASS. The first full run failed 5 migration-loader tests (365/370); formatting-only correction passed affected 18/18 before the final rerun. Initial restart-fixture persistence option corrected. No failed result is hidden or counted as passing. Logs: `work/m3-f7/`.
+
+Report and exact file inventory: [M3_F7_SECURE_PROCESSOR_INFRASTRUCTURE_REPORT.md](../M3_F7_SECURE_PROCESSOR_INFRASTRUCTURE_REPORT.md). Docker/Podman unavailable; WSL reports not installed. No Linux image/probes, cloud IAM, real all-writer barrier or independent QA executed. No claim of production readiness or completed F7 infrastructure.
+
+Next: independent F8 review of the local changes and evidence; obtain an approved Linux runtime and execute the F7 container probes. F9 alone may authorize staging identity/hosting/migrations after review. Keep raw quota held without an accepted durable all-writer barrier. No first real photo or M4.
+
+Historical checkpoints follow unchanged.
+
+---
+
 # Current checkpoint — M3-F6 local processor integration
 
 Checkpoint F6-LOCAL-02, 2026-11-01, Codex. Baseline d6d4ef2; branch m3-ai-content-studio. Local implementation verified; infrastructure acceptance remains PARTIAL/BLOCKED. No remote actions or commits. Preserve owner .gitignore/.vscode and ignored configurations.
@@ -742,3 +776,8 @@ Remote tracking: up to date with origin/m3-ai-content-studio.
 
 - H028-B1 is ready for owner review and commit.
 - Next scheduled task is **H028-B2: Real Photo Approvals, Manifest Binding, and Job Queue**.
+
+## F7-LOCAL-01 � active increment, 2026-11-01
+Codex: M3-F7 IN_PROGRESS on bf651a6. Preserve owner changes. Design recorded; local verification pending; no Docker/Podman. No deployment or M4.
+
+F7-LOCAL-02 partial increment: additive 0024 shared replay table, server-only replay/authorization modules and focused tests added. Replay 2/2 and typecheck pass. Not integrated with F6 transport. Container/cloud/recovery/full regression remain pending; no completion claim.

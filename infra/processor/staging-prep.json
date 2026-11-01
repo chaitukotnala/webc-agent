@@ -1,0 +1,70 @@
+{
+  "kind": "webc-processor-staging-preparation",
+  "schemaVersion": 1,
+  "environment": "staging",
+  "activationEnabled": false,
+  "controls": {
+    "authenticatedInvocation": true,
+    "publicIamMembers": false,
+    "staticServiceAccountKeys": false,
+    "publicR2": false,
+    "cron": false,
+    "metaPublishing": false,
+    "mediaEgress": false,
+    "trustedEvidence": false,
+    "publishEligible": false,
+    "automaticQuotaRelease": false
+  },
+  "topology": {
+    "worker": "existing-staging-worker",
+    "database": "existing-staging-d1",
+    "media": "existing-private-staging-r2",
+    "broker": "iam-protected-host-adapter-required",
+    "decoder": "separate-credential-free-sandbox-required"
+  },
+  "cloud": {
+    "projectId": null,
+    "projectNumber": null,
+    "region": null,
+    "providerAudience": null,
+    "serviceAccount": null,
+    "serviceAccountSubject": null,
+    "serviceOrigin": null,
+    "brokerImageDigest": null,
+    "decoderImageDigest": null
+  },
+  "limits": {
+    "requestBytes": 2000000,
+    "outputBytes": 2000000,
+    "transportDeadlineMs": 10000,
+    "leaseMs": 60000,
+    "maxAttempts": 3,
+    "plannedMaxInstances": 1,
+    "plannedMinInstances": 0,
+    "plannedConcurrency": 1
+  },
+  "secretReferences": {
+    "grantKey": "STAGING_PROCESSOR_GRANT_KEY",
+    "grantKeyId": "STAGING_PROCESSOR_GRANT_KEY_ID",
+    "subjectIssuer": "APPROVED_EXTERNAL_SUBJECT_TOKEN_ISSUER"
+  },
+  "gates": {
+    "linuxIsolation": "pending",
+    "cloudIam": "pending",
+    "sharedReplay": "pending",
+    "allWriterQuiescence": "pending",
+    "independentQa": "deferred-by-owner",
+    "hostingAdapter": "pending",
+    "ownerActivationApproval": "not-granted"
+  },
+  "migrations": [
+    {
+      "file": "0023_raw_media_processing.sql",
+      "sha256Lf": "da9f15ea1fad5248a53cbe4b012220d62962ce473ad44154a72d9dc77f341582"
+    },
+    {
+      "file": "0024_processor_replay.sql",
+      "sha256Lf": "697b3dcda6ac5d2ecc1ab4ae0e9e2c75e3e675c7a7dfe02794f71f0be6ba9714"
+    }
+  ]
+}

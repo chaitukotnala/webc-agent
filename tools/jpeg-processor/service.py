@@ -30,19 +30,7 @@ def canonical(headers):
 def mac(key, message):
     return hmac.new(key, message.encode(), hashlib.sha256).hexdigest()
 
-def worker_limits():
-    # Linux/container enforcement; Windows local tests additionally use subprocess wall deadlines.
-    if sys.platform != 'win32':
-        import resource
-        resource.setrlimit(resource.RLIMIT_CPU, (5,5))
-        resource.setrlimit(resource.RLIMIT_AS, (512*1024*1024,512*1024*1024))
-        resource.setrlimit(resource.RLIMIT_FSIZE, (3_000_000,3_000_000))
-        resource.setrlimit(resource.RLIMIT_NOFILE, (32,32))
-
-def run_worker(args):
-    return subprocess.run([sys.executable,'-B',str(Path(__file__).with_name('worker.py')),*args],
-        capture_output=True,timeout=4,check=True,env={'PATH':os.environ.get('PATH',''),
-        'SYSTEMROOT':os.environ.get('SYSTEMROOT',''),'PYTHONDONTWRITEBYTECODE':'1'})
+from runtime import worker_limits, run_worker
 
 class ProcessorService:
     def __init__(self,key,environment,nonce_path):

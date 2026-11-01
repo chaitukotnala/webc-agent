@@ -1266,3 +1266,28 @@ Use fixed-endpoint HMAC purpose/context/nonce/time binding and durable local non
 Record F6-LOCAL-02 evidence in M3_F6_TRUSTED_PROCESSOR_IMPLEMENTATION_REPORT.md. GO for independent local QA once final tests pass, NO-GO for deployment and first real publication. Native decoder must not share credential-access privileges in an accepted deployment. Retain raw quota during uncertain deletion instead of pretending delayed writes were canceled. No historical decision or owner modification is superseded silently.
 
 D053 final verification: 354/354 full repository tests, 26/26 UI, 13/13 Studio, 11/11 native processor, 6/6 service security, 1/1 real authenticated HTTP/R2/D1 scenario, six Chromium decodes; zero failed/skipped/cancelled in final test runs. Smoke, staging dry-run, health and diff pass. Initial failures/aborted runs and unsupported container/cloud checks remain documented. No actual Meta requests or remote changes. Next: independent local QA; deployment and first publication NO-GO.
+
+## D054 � F7 security boundaries (2026-11-01)
+Owner F7 brief authorizes local implementation of docs/M3_F7_IMPLEMENTATION_DESIGN.md. Reuse D1 for atomic replay, keep credentials outside decoder-only disposable containers, require externally configured WIF issuer for Cloud Run and trusted quiescence before raw quota release. No lease-expiry-as-cancellation assumption. All deployment/provider acceptance remains blocked pending execution evidence and independent review.
+
+## D055 — F7 local broker, shared replay and conditional infrastructure acceptance (2026-11-01)
+
+Checkpoint F7-LOCAL-03. Authority: owner's master handover explicitly authorizes local M3-F7 completion using the existing architecture; no deployment, remote migration, live publishing or redesign authority. This records implementation detail under D054, not a new accepted cloud deployment design. Accountable independent reviewer remains pending F8.
+
+Extend the existing F6 RawNormalizer/MediaStore/evidence flow with exact signed lease/policy/version/source context, current database owner/job authorization and environment-global D1 nonce consumption. Preserve claims across key rotation/restart and consume ambiguous writes. Snapshot inputs and recheck authorization/freshness after claims; cancellation must stop a late decoder start. Signed response binding remains compatible with the existing bounded candidate validator.
+
+Use an injected WIF issuer and fixed Google STS/IAM/Cloud Run transport; no static service-account key or anonymous fallback. IAM sanity-checks and synthetic tests are not deployed IAM verification. Keep credentials outside the decoder-only byte protocol/image; confirmed create/start and daemon-owned-container removal avoid equating CLI termination with decoder termination. Actual Linux/cloud isolation remains BLOCKED without execution evidence.
+
+Migration 0024 adds replay and a terminal tombstone; 0023 and historical media/evidence are preserved. Cleanup may release raw quota only after a separate trusted infrastructure barrier permanently fences every raw/output writer. No such runtime authority is supplied; retain quota otherwise. Existing original assets are never selected for deletion.
+
+Verification, failed runs/corrections, sources and exact inventory: ../M3_F7_SECURE_PROCESSOR_INFRASTRUCTURE_REPORT.md. npm run check PASS: 370/370, zero failures/skips/cancellations; boundaries, typecheck and Worker/Vite builds PASS; UI 26/26, Studio 13/13, Python 20/20, final genuine integration/adversarial 6/6 and smoke/browser/diff PASS. F7 stays IN_PROGRESS overall; independent review, executed Linux artifact, cloud IAM and operational barrier acceptance are outstanding. No accepted-media provider or live route enabled.
+
+## D056 — F9 preparation is not activation; QA deferred explicitly (2026-11-01)
+
+F9-PREP-01. Owner requests controlled staging preparation only and defers F8 independent QA. This permits inert configuration, local validation/tests and runbook work without completing F7 or waiving any deployment/security acceptance. Preserve D054/D055 architecture; do not silently replace absent cloud hosting/replay adapters.
+
+Keep the plan separate from deployable manifests. Fixed-path offline validation accepts no credentials/CLI path override, pins 0023/0024 after line-ending normalization and always returns activationReady=false. All application safety controls remain disabled/unaccepted. No runtime route or infrastructure is activated. Existing shared replay, owner/lease/cancellation and quota barriers remain unchanged.
+
+Wrangler migration listing may initialize tracking state, and apply processes all pending migrations: both require explicit remote approval, with exact inventory and recovery bookmark before mutation. No automatic down migration or database restore. Cloud decoder-only artifacts cannot be treated as HTTP brokers; no accepted Cloud Run sandbox/D1 bridge exists yet. Deployment commands are conditional NOT EXECUTED outlines in the runbook, not permission or a complete service manifest.
+
+Evidence: focused preparation 5/5, scoped F6/F7/staging regression 26/26, boundary/type/diff PASS; work/m3-f9-prep/. Per owner direction, no repeated full 370-test/UI/Studio run for inert prep. See ../M3_F9_STAGING_PROCESSOR_ACTIVATION_PREP.md for exact files, sources, configuration, monitoring, rollback and every external-action approval gate. Actual staging activation remains BLOCKED; QA remains deferred, F7 IN_PROGRESS, no M4.

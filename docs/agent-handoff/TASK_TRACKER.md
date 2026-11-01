@@ -1,3 +1,36 @@
+# Active checkpoint — F9-PREP-01 — 2026-11-01
+
+| Task | Status | Evidence / next gate |
+|---|---|---|
+| M3-F9-PREP | DONE (local preparation) | Inert plan, offline migration/config preflight, runbook, focused 5/5; scoped compatibility 26/26; boundaries/typecheck/diff PASS. |
+| M3-F7 | IN_PROGRESS | Previous local 370/370 evidence retained; Linux/cloud/replay/recovery/hosting acceptance still pending. |
+| M3-F8-INDEPENDENT-QA | NOT_STARTED — deferred by owner | Owner explicitly defers QA; no acceptance or waiver. This supersedes historical next-step priority, not security gates. |
+| M3-F9-HOSTING | BLOCKED | Reviewed HTTP/IAM broker + authoritative shared D1 authorization composition + accepted separate decoder sandbox missing. Do not deploy decoder-only image as broker. |
+| M3-F9-ACTIVATION | BLOCKED | Approved resources/budget/issuer, Linux execution, QA, migration/recovery evidence and explicit per-action owner approval required. |
+
+See [F9 runbook](../M3_F9_STAGING_PROCESSOR_ACTIVATION_PREP.md) for exact inventory, commands (remote ones NOT EXECUTED), secret requirements and rollback. No runtime/app/SQL changes; no cloud or Git mutations. Earlier records preserved below.
+
+---
+
+# Active checkpoint — F7-LOCAL-03 — 2026-11-01
+
+| Task | Status | Acceptance evidence / exact remaining work |
+|---|---|---|
+| M3-F7 | IN_PROGRESS | Local implementation reviewed by developer; full infrastructure execution criteria remain blocked. See F7 report. |
+| M3-F7-BROKER-REPLAY | DONE (developer) | Exact owner/job/lease/policy/version/source binding; atomic nonce, rotation/revocation/failure/cancellation tests; real D1 shutdown/restart; signed response and genuine R2/D1/JPEG integration. Independent QA pending. |
+| M3-F7-CLOUD-TRANSPORT | DONE (local contract) | Inactive STS/IAM/fixed-origin transport; synthetic audience/identity/expiry/redirect/outage/deadline tests pass. No real issuer or Google IAM acceptance claimed. |
+| M3-F7-RECOVERY | DONE (local contract) | Raw-write reconciliation, diagnostics, immutable evidence preservation, terminal tombstone and conditional quota release tested. No default cleanup authority. |
+| M3-F7-LOCAL-VERIFY | DONE | npm run check PASS: 370/370, zero failures/skips/cancellations; boundaries, typecheck and Worker/Vite builds PASS; UI 26/26, Studio 13/13, Python 20/20, tool integration/adversarial 6/6, Chromium six decodes, smoke/diff PASS. Initial failures and fixes recorded in report. |
+| M3-F7-LINUX | BLOCKED | Docker/Podman unavailable; WSL not installed. Build pinned decoder image and run actual isolation/resource/termination probes; artifact/SBOM/native dependency acceptance required. |
+| M3-F7-CLOUD-ACCEPTANCE | BLOCKED | Approved issuer/trust/least-privilege invoker/ingress and decoder isolation; no cloud provisioning or execution authorized here. |
+| M3-F7-QUIESCENCE | BLOCKED | Real durable all-writer barrier must be supplied/accepted by infrastructure; lease expiry or decoder termination alone is insufficient. Quota stays held. |
+| M3-F8-INDEPENDENT-QA | NOT_STARTED | Separate review of F6/F7 code, migrations, replay/auth/privacy/recovery and actual isolation evidence when available. |
+| M3-F9-ACTIVATION | BLOCKED | Separate explicit owner authorization and prerequisite acceptance. No remote 0023/0024 migration/deployment performed. |
+
+Exact changes, verification commands/logs, rollback and owner checkpoint recommendation: [F7 report](../M3_F7_SECURE_PROCESSOR_INFRASTRUCTURE_REPORT.md). Owner Git/configuration changes and prior historical records are preserved.
+
+---
+
 ## M3-FINAL-FIVE — 2026-10-27
 
 Local checkpoint DONE; live completion BLOCKED. H1 review complete; real processing PoC 11/11 and Chromium 6/6; H3 route/fixed private adapter 4/4; full 345/345, UI 26/26, Studio 13/13, smoke/staging/diff PASS. See M3_FINAL_FIVE_EXECUTIVE_REPORT.md. M3-FINAL-PROCESSOR-ACCEPTANCE BLOCKED: accepted isolated runtime/provenance and raw-source/new-asset evidence orchestration. M3-FINAL-INDEPENDENT-QA NOT_STARTED: separate reviewer for new code. M3-FINAL-EXTERNAL-ACCEPTANCE BLOCKED: owner approval, current Meta docs and retrieval/post acceptance. No deployment/commit/remote mutation/activation.
@@ -403,3 +436,14 @@ IN_PROGRESS. Owner brief authorizes local raw-source persistence, authenticated 
 M3-F6-LOCAL DONE (developer): authenticated local native service, raw/new private R2 object journal, immutable D1 evidence, existing-asset authorization and derivative photo preview. Acceptance: full 354/354, UI 26/26, Studio 13/13, processor 11/11, service 6/6, real HTTP integration 1/1, Chromium 6/6, smoke/staging dry-run/diff PASS. Report: M3_F6_TRUSTED_PROCESSOR_IMPLEMENTATION_REPORT.md. Pillow 13.0.0 and libjpeg-turbo 3.2.0 run in a local venv with verified hashes; global runtime preserved.
 
 M3-F6-INDEPENDENT-QA NOT_STARTED: review new code/migration/runtime with report evidence. M3-F6-CONTAINER BLOCKED: no Docker/Podman; Linux confinement, broker/codec separation, image SBOM and executed artifact acceptance required. M3-F6-CLOUD BLOCKED: owner host/budget/identity choice, shared durable replay, configuration and separate remote authorizations. M3-F6-RETENTION NOT_STARTED: safe quiescence-based raw-quota release; current discard holds quota conservatively. M3-F6 overall PARTIAL under original container acceptance. Deployment/first photo NO-GO; no M4, commit, deployment or remote mutation.
+
+## F7-LOCAL-01 � 2026-11-01
+M3-F7 IN_PROGRESS: local isolation/auth/shared replay/recovery hardening under owner brief. Design: ../M3_F7_IMPLEMENTATION_DESIGN.md. Container execution BLOCKED: Docker/Podman absent. Required checks pending. No remote changes.
+
+F7-LOCAL-02: M3-F7 IN_PROGRESS. Shared replay focused tests 2/2 PASS; typecheck PASS. Authorization tests in work/m3-f7/authorization.log. Next: integrate authorization/replay into broker, isolated decoder harness, WIF transport and quiescence recovery, then required full checks.
+
+## F7-LOCAL-03 - 2026-11-01
+M3-F7 IN_PROGRESS: takeover verified bf651a6; preserved prior edits. Existing authorization/replay 3/3 PASS; diff PASS. Claiming broker integration, adversarial tests, inactive cloud transport, isolated decoder harness and recovery. Docker/Podman unavailable; Linux execution BLOCKED. No remote actions.
+
+## F9-PREP-01 - 2026-11-01
+M3-F9-PREP IN_PROGRESS under owner preparation-only instruction. Preserve F7. Claiming inert configuration, offline migration preflight and activation runbook. F8 QA deferred by owner; F7 infrastructure blockers unchanged. No remote actions.

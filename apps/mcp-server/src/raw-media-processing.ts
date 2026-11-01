@@ -12,7 +12,7 @@ export interface NormalizedCandidate {
 }
 export interface RawNormalizer {
  version:string;
- normalize(source:Uint8Array,context:{tenant:string;job:string}):Promise<NormalizedCandidate>;
+ normalize(source:Uint8Array,context:{tenant:string;job:string;lease?:string}):Promise<NormalizedCandidate>;
 }
 interface Job {
  id:string;actor_id:string;raw_intent:string;output_intent:string;source_key:string;source_hash:string;source_bytes:number;
@@ -129,7 +129,7 @@ export class RawMediaProcessing {
      j=await this.job(org,id);
      if(j.policy!==JPEG_PROCESSING_POLICY||j.processor_version!==this.normalizer.version)throw new Error();
      const source=await this.storage.readVerified(this.object(j));if(!source)throw new Error();
-     const candidate=await this.normalizer.normalize(source,{tenant:await computeMediaHash(new TextEncoder().encode(org)),job:id});
+     const candidate=await this.normalizer.normalize(source,{tenant:await computeMediaHash(new TextEncoder().encode(org)),job:id,lease});
      if(candidate.sourceHash!==j.source_hash||candidate.outputHash!==await computeMediaHash(candidate.bytes)||
        candidate.policy!==j.policy||candidate.providerVersion!==j.processor_version||candidate.publishEligible!==false||candidate.assurance!=='unaccepted')throw new Error();
      await this.transition(org,id,'processing','received',lease);
@@ -180,5 +180,49 @@ export class RawMediaProcessing {
    // Never release raw quota automatically: a delayed write could reappear. Repeated cleanup
    // and a confirmed quiescence window are required before a future maintenance release.
    return {deleted:true,quotaHeld:true};
+ }
+
+ /** Owner diagnostics expose state, not private keys, raw object paths or credentials. */
+ async diagnostics(org:string,id:string){
+  const j=await this.job(org,id);
+  const reservation=await this.sql('SELECT state FROM media_quota_reservations WHERE organization_id=? AND intent_id=?',
+   [org,j.raw_intent]).first<{state:string}>();
+  return {jobId:j.id,state:j.state,attempts:j.attempts,leaseActive:j.lease_until>this.now(),
+   rawQuotaHeld:reservation?.state==='held',publishEligible:false as const};
+ }
+ /** Reconcile a lost raw-write acknowledgement without writing again or inventing proof. */
+ async reconcileRaw(org:string,id:string){
+  const j=await this.job(org,id);
+  if(j.state!=='raw_pending')return this.diagnostics(org,id);
+  if(!await this.storage.readVerified(this.object(j)))throw new HttpError(503,'Raw upload pending recovery');
+  await this.transition(org,id,'raw_pending','raw_ready',null);
+  return this.diagnostics(org,id);
+ }
+ /** Only a server-injected durable writer barrier may authorize quota release.
+  * It must fence ALL existing and future raw/output writers for this tombstoned job.
+  * A timestamp, expired lease, HTTP timeout or decoder-only termination is insufficient.
+  * No runtime supplies this authority by default.
+  */
+ async releaseDiscardedQuota(org:string,id:string,quiescence?:{
+  confirm(input:Readonly<{organizationId:string;jobId:string;sourceKey:string;outputIntent:string}>):Promise<boolean>
+ }){
+  const j=await this.job(org,id);
+  if(j.state!=='deleted')throw new HttpError(409,'Discard required');
+  if(!quiescence||!await quiescence.confirm(Object.freeze({organizationId:org,jobId:id,sourceKey:j.source_key,outputIntent:j.output_intent})))
+   return {released:false,quotaHeld:true};
+  // Uses existing output reference checks; never targets original_asset.
+  await this.discard(org,id);
+  if(await this.storage.stat(j.source_key))throw new HttpError(503,'Cleanup pending recovery');
+  await this.authorize(org);
+  const result=await this.db.batch([
+   this.sql(`UPDATE media_quota_reservations SET state='released' WHERE organization_id=? AND intent_id=? AND state='held'
+    AND EXISTS(SELECT 1 FROM media_processing_jobs WHERE organization_id=? AND id=? AND state='deleted' AND lease IS NULL)
+    AND ${this.gate}`,[org,j.raw_intent,org,id,org,this.identity.subject]),
+   this.sql('INSERT INTO media_processing_events SELECT ?,?,?,?,? WHERE changes()=1',
+    [org,id,crypto.randomUUID(),'raw_quota_released',this.now()])
+  ]);
+  const state=await this.sql('SELECT state FROM media_quota_reservations WHERE organization_id=? AND intent_id=?',
+   [org,j.raw_intent]).first<{state:string}>();
+  return {released:result[0]?.meta.changes===1,quotaHeld:state?.state!=='released'};
  }
 }

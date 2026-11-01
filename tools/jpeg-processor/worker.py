@@ -2,7 +2,7 @@
 import runpy
 import socket
 from pathlib import Path
-from service import worker_limits
+from runtime import worker_limits
 worker_limits()
 def denied(*args,**kwargs):
     raise RuntimeError('network_disabled')
