@@ -6,8 +6,10 @@ import {processorMac} from './authenticated-jpeg-processor.ts';
 import {deadline,readBounded} from './processor-http-utils.ts';
 export type ProcessorKeys=ReadonlyMap<string,{key:CryptoKey;notAfter:number}>;
 const proof=(op:string,challenge:string,signature:string)=>['f9a-authority-v1',op,challenge,signature].join('\n');
-/** Dedicated server binding; no route is added to the existing application. */
-export function sharedProcessorAuthority(db:D1Database,keys:ProcessorKeys,enabled:()=>boolean,now:()=>number=Date.now){
+/** Dedicated server binding; no route is added to the existing application.
+ * proofKeys (channel keys) sign acknowledgements; they default to the grant keys for F9A compatibility.
+ */
+export function sharedProcessorAuthority(db:D1Database,keys:ProcessorKeys,enabled:()=>boolean,now:()=>number=Date.now,proofKeys:ProcessorKeys=keys){
  const current=async(g:ProcessorGrant)=>{
   if(!enabled())return false;
   const rows=(await db.prepare(`SELECT j.organization_id FROM media_processing_jobs j
@@ -32,8 +34,9 @@ export function sharedProcessorAuthority(db:D1Database,keys:ProcessorKeys,enable
    await auth[op](grant,signature,bytes);
    if(op==='recheck'&&!await db.prepare('SELECT 1 FROM processor_replay_claims WHERE environment=? AND nonce=?')
     .bind('staging',grant.nonce).first())throw Error();
-   const key=keys.get(grant.keyId);if(!key||key.notAfter<=now()||!enabled()||signal.aborted)throw Error();
-   return new Response(null,{status:204,headers:{'cache-control':'no-store','x-authority-proof':await processorMac(key.key,proof(op,challenge,signature))}});
+   const key=keys.get(grant.keyId),proofKey=proofKeys.get(grant.keyId);
+   if(!key||key.notAfter<=now()||!proofKey||proofKey.notAfter<=now()||!enabled()||signal.aborted)throw Error();
+   return new Response(null,{status:204,headers:{'cache-control':'no-store','x-authority-proof':await processorMac(proofKey.key,proof(op,challenge,signature))}});
   },request.signal,5000);}catch{return new Response(null,{status:403,headers:{'cache-control':'no-store'}});}
  };
 }

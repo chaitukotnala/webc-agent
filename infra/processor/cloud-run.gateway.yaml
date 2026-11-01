@@ -1,12 +1,14 @@
 # Template only. Replace REQUIRED values after owner approval and offline review.
 # Does not establish read-only filesystem/network isolation for a decoder.
+# F9B/F1: Cloudflare Workers call over the public internet; "internal" ingress would reject them.
+# Ingress "all" is safe only with IAM required (invoker-iam-disabled false, no allUsers/allAuthenticatedUsers).
 apiVersion: serving.knative.dev/v1
 kind: Service
 metadata:
   name: webc-processor-staging
   annotations:
     run.googleapis.com/maxScale: '1'
-    run.googleapis.com/ingress: internal
+    run.googleapis.com/ingress: all
     run.googleapis.com/invoker-iam-disabled: 'false'
 spec:
   template:
@@ -36,8 +38,8 @@ spec:
           volumeMounts:
             - name: config
               mountPath: /var/run/processor
-            - name: grant
-              mountPath: /var/run/secrets/processor-grant
+            - name: channel
+              mountPath: /var/run/secrets/processor-channel
       volumes:
         - name: config
           secret:
@@ -45,9 +47,10 @@ spec:
             items:
               - key: REQUIRED_PINNED_VERSION
                 path: config.json
-        - name: grant
+        # F9B/F6: channel key only. The grant-signing key is never mounted in Cloud Run.
+        - name: channel
           secret:
-            secretName: REQUIRED_STAGING_GRANT_SECRET
+            secretName: REQUIRED_STAGING_CHANNEL_SECRET
             items:
               - key: REQUIRED_PINNED_VERSION
                 path: key

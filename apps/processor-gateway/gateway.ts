@@ -9,7 +9,7 @@ export interface GatewayDependencies {
 export function createProcessorGateway(environment:string,deps:GatewayDependencies){
  if(environment!=='staging')throw Error('Staging gateway required');
  let busy=false,stopping=false;
- const counters={authRejected:0,unavailable:0,processingRejected:0,completed:0};
+ const counters={authRejected:0,signatureRedacted:0,unavailable:0,processingRejected:0,completed:0};
  return {
   stop(){stopping=true;},
   diagnostics(){return {...counters,busy,stopping};},
@@ -17,7 +17,11 @@ export function createProcessorGateway(environment:string,deps:GatewayDependenci
    const deny=(status:number)=>new Response(null,{status,headers:{'cache-control':'no-store'}});
    try{return await deadline(async signal=>{
     // Never trust platform identity headers or browser credentials as an IAM substitute.
-    try{if(request.headers.has('x-serverless-authorization'))throw Error();await deps.verifyCaller(request.headers.get('authorization'));}catch{counters.authRejected++;return deny(401);}
+    try{if(request.headers.has('x-serverless-authorization'))throw Error();await deps.verifyCaller(request.headers.get('authorization'));}catch{
+     counters.authRejected++;
+     // F2 canary evidence only: a platform-redacted signature still fails closed; no claim is trusted.
+     if(/^Bearer [^.\s]+\.[^.\s]+\.SIGNATURE_REMOVED_BY_GOOGLE$/.test(request.headers.get('authorization')??''))counters.signatureRedacted++;
+     return deny(401);}
     if(signal.aborted||stopping||!deps.enabled()||!await deps.ready()){counters.unavailable++;return deny(503);}
     const path=new URL(request.url).pathname;
     if(path==='/readyz'&&request.method==='GET')return deny(204);

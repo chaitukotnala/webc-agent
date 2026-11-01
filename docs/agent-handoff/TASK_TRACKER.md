@@ -457,3 +457,24 @@ M3-F9A local integration DONE (developer verification) on e827654: explicit stag
 | M3-F9A-OIDC-IAM | BLOCKED | Owner-selected external OIDC issuer/subject token, WIF trust mapping, least-privilege service-account impersonation, Cloud Run audience/invoker/ingress and real end-to-end acceptance are not configured or tested. |
 | M3-F9A-LINUX-ISOLATION | BLOCKED | No reviewed immutable Linux broker image, accepted decoder adapter, executed container probes, effective sandbox evidence, SBOM or independent F8 acceptance. |
 | M3-F9A-ACTIVATION | BLOCKED | Cloud resources, billing, secrets, remote migrations and deployment require separate owner approval; F7/F8 prerequisites and all-writer barrier remain unresolved. |
+
+## F9A-IDP-01 - 2026-11-02
+
+| ID | Status | Acceptance / evidence |
+|---|---|---|
+| M3-F9A-IDP-DECISION | DONE (proposed; owner approval pending) | `docs/M3_F9A_IDENTITY_ARCHITECTURE_DECISION.md`, D058. Options A–F compared against official Google/Cloudflare docs; review-only, no tests applicable. |
+| M3-F9A-ISSUER-IMPL | NOT_STARTED | Depends on D058 approval. Route-less issuer Worker + `SubjectTokenIssuer` service-binding adapter + tests; Cloud Run template ingress `all` and OpenID-token-creator binding corrections; authority staging route. |
+| M3-F9A-IDP-ACCEPTANCE | BLOCKED | Depends on implementation and per-action owner approvals. Acceptance AC1–AC13 in the decision report with observed staging evidence. |
+
+## F9B-LOCAL-01 - 2026-11-02
+M3-F9B IN_PROGRESS on d5b3576 under owner assignment (local implementation only). Claiming route-less ES256 issuer Worker, rotation tooling, issuer client integration, F1–F6 corrections, staging authority origin configuration, security tests and the Google Cloud owner checklist. No deployment, IAM, secret creation, remote migration, billing or publishing activation.
+
+## F9B-LOCAL-02 - 2026-11-02
+
+| ID | Status | Acceptance / evidence |
+|---|---|---|
+| M3-F9B-ISSUER | DONE (developer) | Route-less ES256 issuer (fixed claims, 300 s, ≤2-key rotation, fail-closed config, internal-request-only, rate limit), key tooling, workerd service-binding execution. 14 focused tests. |
+| M3-F9B-INTEGRATION | DONE (developer) | `stagingProcessorClientWithIssuer`, F4 audience enforcement, F6 grant/channel key split, F5 exact-origin authority, F2 redaction counter, F1 ingress `all`, F3 runbook role. Full check 391/391; UI 26/26; Studio 13/13; smoke, staging dry-run, preflight 5/5, diff PASS. Report: `docs/M3_F9B_STAGING_IDENTITY_RUNBOOK.md`. |
+| M3-F9B-MAIN-WORKER-WIRING | NOT_STARTED | Main staging Worker service binding and disabled-flag composition need a separate reviewed change and approval. |
+| M3-F9B-CLOUD-ACCEPTANCE | BLOCKED | Owner-executed checklist (runbook Section 6) and AC1–AC13 with observed evidence; F7 Linux isolation and accepted decoder adapter. |
+| M3-F9B-INDEPENDENT-QA | BLOCKED | F8 independent review of F7/F9A/F9B not performed; required before any activation. |

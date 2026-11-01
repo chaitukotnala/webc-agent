@@ -1,3 +1,29 @@
+# Current checkpoint — M3-F9B identity federation implemented locally; cloud acceptance blocked
+
+Checkpoint **F9B-LOCAL-02**, 2026-11-02 (Asia/Calcutta), GitHub Copilot. Branch `m3-ai-content-studio`, HEAD `d5b3576`. Changes uncommitted; nothing staged. Owner `.gitignore` and `.vscode/settings.json` preserved. No deployment, IAM change, secret creation, remote migration, billing change, commit, push, egress or publishing.
+
+**M3-F9B local implementation DONE (developer verification).** Route-less ES256 issuer Worker (fixed claims, 300-second tokens, two-key rotation, internal-binding-only, fail-closed), owner key tooling (private keys refused inside repo), service-binding subject-token client composed with the F9A STS/IAM transport. Findings: F1 Cloud Run ingress `all` + IAM; F2 redaction counter (still 401; owner decision after canary); F3 runbook uses `roles/iam.serviceAccountOpenIdTokenCreator`; F4 `https:` subject audience enforced; F5 authority exact staging origin + single custom-domain template; F6 separate grant and channel keys — the Cloud Run gateway holds only the channel key and cannot forge grants. A real defect was caught by workerd: non-handler named exports in Worker entry modules; entries now export only `default`.
+
+Results (`work/m3-f9b/`): focused F9B 14/14 (first run 11/12 from a test-assertion error; first typecheck failed on strict types; workerd failed on the export defect — all fixed); `npm run check` **391/391** exit 0; UI 26/26; Studio 13/13; smoke, staging dry-run (egress/publishing false), preflight 5/5, issuer/authority Wrangler dry-run bundles and diff check PASS. STS behavior is a local simulation, not Google acceptance.
+
+Blockers: owner-executed checklist ([runbook Section 6](../M3_F9B_STAGING_IDENTITY_RUNBOOK.md)); main staging Worker binding/composition not implemented; F2 canary decision; F7 Linux isolation and decoder adapter; all-writer barrier; **independent F8 QA not performed**. Media egress, publishing, first photo and M4 remain NO-GO.
+
+Next: owner approves D058/D059, schedules F8 independent QA of F7/F9A/F9B, then approves runbook steps individually.
+
+---
+
+# Current checkpoint — M3-F9A-IDP identity architecture decision (proposed)
+
+Checkpoint **F9A-IDP-01**, 2026-11-02 (Asia/Calcutta), GitHub Copilot. Branch `m3-ai-content-studio`, HEAD `d5b3576` (owner commit "feat: M3-F9A Cloud processor integration (QA pending)", in sync with origin). Review-only: no code, template, IAM, billing, secret, deployment, migration or Git change. F9A-LOCAL-02 work was committed by the owner as `d5b3576` and is unchanged here; owner `.gitignore` and `.vscode/settings.json` preserved.
+
+Delivered [M3_F9A_IDENTITY_ARCHITECTURE_DECISION.md](../M3_F9A_IDENTITY_ARCHITECTURE_DECISION.md) (D058, PROPOSED). Recommendation: dedicated route-less Cloudflare issuer Worker (ES256, 5-minute tokens), public JWKS uploaded to a Google WIF OIDC provider with exact `sub`+`env` condition, `roles/iam.serviceAccountOpenIdTokenCreator` for that single principal on one invoker service account, `run.invoker` on one Cloud Run service. Cloudflare Containers would simplify materially without weakening security but needs Workers Paid, unpinned placement and a new approval.
+
+Findings needing owner-approved follow-up: (F1) Cloud Run template `ingress: internal` blocks Cloudflare callers → `all` + IAM; (F2) possible Cloud Run ID-token signature redaction may make gateway re-verification fail closed — canary test AC4; (F3) replace `workloadIdentityUser` with the narrower OpenID-token role; (F4) subject-token `aud` must use the `https://iam.googleapis.com/...` form; (F5) authority Worker needs an approved staging HTTPS route; (F6) shared grant HMAC key in three components is a staging residual risk.
+
+No tests run (documentation only). Next: owner approves or rejects D058; if approved, a separate implementation task adds the issuer Worker and `SubjectTokenIssuer` adapter plus template corrections, then acceptance AC1–AC13. Media egress, publishing, first photo and M4 remain NO-GO.
+
+---
+
 # Current checkpoint — M3-F9A local cloud processor integration verified; activation blocked
 
 Checkpoint **F9A-LOCAL-02**, 2026-11-02 (Asia/Calcutta), GitHub Copilot. Branch `m3-ai-content-studio`, HEAD `e827654` (`feat: M3-F7 processor security and F9 staging preparation (QA pending)`). F9A implementation and handoff updates are uncommitted; nothing staged. Owner `.gitignore` and untracked `.vscode/settings.json` are preserved and untouched. No deployment, remote migration, Cloud Run/Google/Cloudflare resource creation, billing, secret installation, commit, push, media egress or publishing.

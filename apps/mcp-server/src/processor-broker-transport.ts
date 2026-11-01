@@ -33,9 +33,10 @@ export class ProcessorBrokerBinding implements Pick<Fetcher,'fetch'> {
 /** F7 authenticated client over local binding or the separately injected IAM transport. */
 export class RemoteBrokeredJpegProcessor implements RawNormalizer {
  readonly version:string;private binding:Pick<Fetcher,'fetch'>;private key:CryptoKey;private keyId:string;
- private environment:'local'|'staging';private now:()=>number;
- constructor(binding:Pick<Fetcher,'fetch'>,key:CryptoKey,keyId:string,environment:'local'|'staging',version:string,now:()=>number=Date.now){
-  this.binding=binding;this.key=key;this.keyId=keyId;this.environment=environment;this.version=version;this.now=now;
+ private environment:'local'|'staging';private now:()=>number;private responseKey:CryptoKey;
+ /** responseKey defaults to the grant key (local/F7). Staging passes a distinct channel key (F9B/F6). */
+ constructor(binding:Pick<Fetcher,'fetch'>,key:CryptoKey,keyId:string,environment:'local'|'staging',version:string,now:()=>number=Date.now,responseKey:CryptoKey=key){
+  this.binding=binding;this.key=key;this.keyId=keyId;this.environment=environment;this.version=version;this.now=now;this.responseKey=responseKey;
  }
  async normalize(source:Uint8Array,context:{tenant:string;job:string;lease?:string}){
   if(!context.lease)throw Error('Processing lease required');
@@ -51,7 +52,7 @@ export class RemoteBrokeredJpegProcessor implements RawNormalizer {
     await response.body?.cancel().catch(()=>{});throw Error('Processor response rejected');
    }
    const mac=Uint8Array.from(signature.match(/../g)!,v=>parseInt(v,16));
-   if(!await crypto.subtle.verify('HMAC',this.key,mac,new TextEncoder().encode(responseText(grant,response.headers.get('x-output-sha256')??'')))){
+   if(!await crypto.subtle.verify('HMAC',this.responseKey,mac,new TextEncoder().encode(responseText(grant,response.headers.get('x-output-sha256')??'')))){
     await response.body?.cancel().catch(()=>{});throw Error('Processor response rejected');
    }
    return response;

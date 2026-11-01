@@ -42,7 +42,7 @@ STAGING_PROCESSOR_GRANT_KEY means a fresh staging-only 32-byte random HMAC key d
 
 APPROVED_EXTERNAL_SUBJECT_TOKEN_ISSUER names the required injected short-lived JWT issuer capability, not a static token environment variable. Approve issuer URL/JWKS, audience and exact staging workload subject. No issuer is implemented/provisioned by this prep. No Google service-account JSON keys.
 
-IAM: exact external principal gets roles/iam.workloadIdentityUser on the invoker SA only; invoker SA gets roles/run.invoker on the intended service only. Broker runtime identity receives only explicitly necessary secret-version access; no project-wide editor/owner or blanket token-creator role. Decoder receives no IAM/HMAC/storage credentials and cannot reach metadata. Never bind allUsers or allAuthenticatedUsers. Publicly reachable ingress with IAM authentication is not private network ingress; approve the networking choice explicitly.
+IAM (superseded in detail by D058/D059 and M3_F9B_STAGING_IDENTITY_RUNBOOK.md): exact external principal gets roles/iam.serviceAccountOpenIdTokenCreator (ID tokens only) on the invoker SA only; invoker SA gets roles/run.invoker on the intended service only. Broker runtime identity receives only explicitly necessary secret-version access; no project-wide editor/owner or blanket token-creator role. Decoder receives no IAM/HMAC/storage credentials and cannot reach metadata. Never bind allUsers or allAuthenticatedUsers. Publicly reachable ingress with IAM authentication is not private network ingress; approve the networking choice explicitly.
 
 ## Offline preflight and migration plan
 
@@ -85,10 +85,12 @@ Keep processing disabled; verify schema objects and immutable/tombstone behavior
 Google commands are conditional examples for the approved hosting design, NOT runnable deployment instructions for the current decoder image. Assign approved non-secret variables first. Recheck current CLI help at execution; approve EACH creation/binding/deployment separately:
 
 ```powershell
+# SUPERSEDED by docs/M3_F9B_STAGING_IDENTITY_RUNBOOK.md (D058/D059): uploaded JWKS, exact sub+env condition,
+# ID-token-only role. Do not use roles/iam.workloadIdentityUser (it also grants access tokens).
 gcloud iam service-accounts create $invokerName --project $projectId
 gcloud iam workload-identity-pools create $pool --project $projectId --location global
-gcloud iam workload-identity-pools providers create-oidc $provider --project $projectId --location global --workload-identity-pool $pool --issuer-uri $issuerUri --allowed-audiences $issuerAudience --attribute-mapping "google.subject=assertion.sub" --attribute-condition "assertion.sub == '$workloadSubject'"
-gcloud iam service-accounts add-iam-policy-binding $invokerEmail --project $projectId --role roles/iam.workloadIdentityUser --member $exactFederatedPrincipal
+gcloud iam workload-identity-pools providers create-oidc $provider --project $projectId --location global --workload-identity-pool $pool --issuer-uri $issuerUri --jwk-json-path $publicJwksPath --attribute-mapping "google.subject=assertion.sub,attribute.env=assertion.env" --attribute-condition "assertion.sub == '$workloadSubject' && assertion.env == 'staging'"
+gcloud iam service-accounts add-iam-policy-binding $invokerEmail --project $projectId --role roles/iam.serviceAccountOpenIdTokenCreator --member $exactFederatedPrincipal
 ```
 
 Use an exact principal of form principal://iam.googleapis.com/projects/NUMBER/locations/global/workloadIdentityPools/POOL/subject/SUBJECT, correctly encoded. No pool-wide wildcard. Runtime-SA creation, secret provisioning and artifact publishing require separate scoped approvals; secret values must use an approved manager, not pasted command examples.
@@ -96,7 +98,7 @@ Use an exact principal of form principal://iam.googleapis.com/projects/NUMBER/lo
 Only AFTER accepted HTTP broker, decoder isolation, QA and secret-distribution artifacts exist, and owner approves this exact image/service/network/budget:
 
 ```powershell
-gcloud run deploy $service --project $projectId --region $region --image $approvedBrokerDigest --service-account $runtimeServiceAccount --no-allow-unauthenticated --ingress $approvedIngress --min-instances 0 --max-instances 1 --concurrency 1 --cpu 1 --memory 512Mi --timeout 10s --no-traffic
+gcloud run deploy $service --project $projectId --region $region --image $approvedBrokerDigest --service-account $runtimeServiceAccount --no-allow-unauthenticated --ingress all --min-instances 0 --max-instances 1 --concurrency 1 --cpu 1 --memory 512Mi --timeout 10s --no-traffic
 gcloud run services add-iam-policy-binding $service --project $projectId --region $region --member "serviceAccount:$invokerEmail" --role roles/run.invoker
 ```
 

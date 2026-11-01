@@ -10,7 +10,8 @@ import {RemoteProcessorAuthority} from '../mcp-server/src/processor-shared-autho
 /** Image entrypoint: mounts/config are owner-provisioned. Never loads dotenv or Google private keys. */
 async function start(){
  const config=validateGatewayConfig(JSON.parse(await readFile('/var/run/processor/config.json','utf8')));
- const material=new Uint8Array(await readFile('/var/run/secrets/processor-grant/key'));
+ // F9B/F6: the gateway holds only the channel key (response MACs, authority proof checks), never the grant key.
+ const material=new Uint8Array(await readFile('/var/run/secrets/processor-channel/key'));
  if(material.length!==32||config.keyNotAfter<=Date.now())throw Error();
  const key=await crypto.subtle.importKey('raw',material,{name:'HMAC',hash:'SHA-256'},false,['sign','verify']);material.fill(0);
  const keys=new Map([[config.keyId,{key,notAfter:config.keyNotAfter}]]);

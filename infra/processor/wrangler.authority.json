@@ -7,9 +7,16 @@
   "observability": {
     "enabled": false
   },
+  "routes": [
+    {
+      "pattern": "processor-authority.webc-staging.example.invalid",
+      "custom_domain": true
+    }
+  ],
   "vars": {
     "APP_ENV": "staging",
     "PROCESSOR_AUTHORITY_ENABLED": "false",
+    "PROCESSOR_AUTHORITY_ORIGIN": "https://processor-authority.webc-staging.example.invalid",
     "PROCESSOR_GRANT_KEY_ID": "staging-pending",
     "PROCESSOR_GRANT_KEY_NOT_AFTER": "0"
   },
