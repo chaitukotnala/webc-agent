@@ -4,6 +4,7 @@ import { HttpError, type Identity } from '@aiwebc/identity';
 import { listMockConnections, previewPost, MockContentGenerationAdapter } from '@aiwebc/integrations';
 import { handleM3 } from './m3-routes.ts';
 import { handleMedia } from './media-routes.ts';
+import {loadAppProcessor,type ProcessorAppEnv} from './processor-app-config.ts';
 import {mediaOperationalStatus,maintainMediaEvidence} from './media-operations.ts';
 import { mediaStorageConfig, type MediaEnv } from './media-config.ts';
 import type { D1Database } from '@cloudflare/workers-types';
@@ -19,11 +20,12 @@ import {
   getInstagramPublishingCapability
 } from './instagram-routes.ts';
 
-export interface ApiEnv extends MediaEnv, LocalStudioEnv { DB?: D1Database;PUBLISHING_SCHEDULER_MOCK?:string }
+export interface ApiEnv extends MediaEnv, LocalStudioEnv, ProcessorAppEnv { DB?: D1Database;PUBLISHING_SCHEDULER_MOCK?:string }
 export interface ApiOptions {
   instagram?: InstagramSetup;
   mediaStorage?: MediaStorageAdapter;
   now?: () => number;
+  processorTransport?:typeof fetch;
 }
 
 function json(body: unknown, status = 200): Response {
@@ -171,10 +173,14 @@ export async function handleApiRequest(
 
     if (path.length >= 4 && path[3] === 'media') {
       const media = mediaStorageConfig(env, options.mediaStorage);
+      const processing = path[4]==='processing';
+      const processor = processing && media.available ? await loadAppProcessor(env,options.now,options.processorTransport) : null;
       return await handleMedia(request, url, db, identity, organizationId, path.slice(4), {
         ...options,
         mediaStorage: media.storage,
         storageAvailable: media.available,
+        processor,
+        processingEnabled:env.APP_ENV==='staging'&&env.TRUSTED_MEDIA_PROCESSING_ENABLED==='true',
         appEnv: env.APP_ENV
       });
     }

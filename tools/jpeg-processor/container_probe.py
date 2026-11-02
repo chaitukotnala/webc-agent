@@ -7,7 +7,7 @@ import uuid
 from container_runner import profile, decode
 from pathlib import Path
 
-def run(image,code):
+def run(image,code,timeout=15):
     name='webc-probe-'+uuid.uuid4().hex
     args=profile(image,name)
     args=args[:-1]+['--entrypoint=python',image,'-B','-c',code]
@@ -18,7 +18,7 @@ def run(image,code):
         value=created.stdout.decode().strip()
         if created.returncode!=0 or not re.fullmatch(r'[a-f0-9]{64}',value):raise RuntimeError('Probe creation unconfirmed')
         container_id=value
-        return subprocess.run(['docker','start','--attach',container_id],capture_output=True,timeout=15,creationflags=flags)
+        return subprocess.run(['docker','start','--attach',container_id],capture_output=True,timeout=timeout,creationflags=flags)
     finally:
         if container_id:
             subprocess.run(['docker','rm','--force',container_id],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=5,creationflags=flags)
@@ -38,6 +38,18 @@ def main(image):
     for code in assertions:
         result=run(image,code)
         if result.returncode!=0:raise RuntimeError('Container isolation probe failed')
+    # Cgroup CPU quota, scratch capacity and PID exhaustion are tested inside the same profile.
+    for code in [
+        "from pathlib import Path; q,p=Path('/sys/fs/cgroup/cpu.max').read_text().split(); assert q!='max' and int(q)<=int(p)",
+        "import os; s=os.statvfs('/tmp'); assert s.f_blocks*s.f_frsize<=16*1024*1024",
+        "import os,time; children=[]; exhausted=False;\ntry:\n for i in range(40):\n  pid=os.fork()\n  if pid==0:time.sleep(30);os._exit(0)\n  children.append(pid)\nexcept OSError:exhausted=True\nfinally:\n for pid in children:os.kill(pid,9);os.waitpid(pid,0)\nassert exhausted",
+    ]:
+        if run(image,code).returncode!=0:raise RuntimeError('Container resource probe failed')
+    # Force an actual live child/writer at timeout. run() must remove the daemon-owned
+    # container and confirm absence before TimeoutExpired may count as expected termination.
+    try:run(image,"import os,time; pid=os.fork();\nwhile True:\n open('/tmp/writer','wb').write(b'x');time.sleep(.01)",timeout=.2)
+    except subprocess.TimeoutExpired:pass
+    else:raise RuntimeError('Live writer did not reach forced termination')
     # Memory exhaustion is tested in a disposable container, never on the host.
     if run(image,"x=bytearray(1024*1024*1024)").returncode==0:
         raise RuntimeError('Memory confinement failed')

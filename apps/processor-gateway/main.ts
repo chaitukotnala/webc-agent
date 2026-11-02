@@ -28,6 +28,8 @@ async function start(){
  const authority=new RemoteProcessorAuthority(config.authorityOrigin,keys,fetch);
  const binding=new ProcessorBrokerBinding(new ProcessorBroker(authority,decoder),keys);
  const gateway=createProcessorGateway('staging',{binding,enabled,
+  diagnosticsEnabled:config.diagnosticsEnabled===true,
+  diagnosticSink:snapshot=>console.info(JSON.stringify(snapshot)),
   ready:async()=>!!adapter&&config.keyNotAfter>Date.now()&&await adapter.ready(),
   verifyCaller:googleCallerVerifier({audience:config.audience,subject:config.callerSubject,email:config.callerEmail},googlePublicKeys(fetch))});
  const listener=processorHttpServer(gateway);

@@ -5,7 +5,9 @@
   "compatibility_date": "2026-10-22",
   "workers_dev": false,
   "preview_urls": false,
-  "observability": { "enabled": false },
+  "observability": {
+    "enabled": false
+  },
   "assets": {
     "directory": "../../work/staging/web",
     "binding": "ASSETS",
@@ -25,19 +27,46 @@
     "INSTAGRAM_CALLBACKS_ENABLED": "false",
     "INSTAGRAM_CALLBACK_ID_MODE": "observe",
     "INSTAGRAM_REDIRECT_URI": "https://webc-staging.example.invalid/oauth/instagram/callback",
-    "INSTAGRAM_CREDENTIAL_KEY_ID": "staging-v1"
+    "INSTAGRAM_CREDENTIAL_KEY_ID": "staging-v1",
+    "TRUSTED_MEDIA_PROCESSING_ENABLED": "false",
+    "PROCESSOR_AUTHORITY_ORIGIN": "https://processor-authority.webc-staging.aiwebc.in",
+    "PROCESSOR_PROVIDER_AUDIENCE": "//iam.googleapis.com/projects/000000000000/locations/global/workloadIdentityPools/webc-staging-pool/providers/cf-worker-issuer",
+    "PROCESSOR_SERVICE_ACCOUNT": "processor-invoker@placeholder-project.iam.gserviceaccount.com",
+    "PROCESSOR_SERVICE_ACCOUNT_SUBJECT": "0",
+    "PROCESSOR_SERVICE_ORIGIN": "https://processor-placeholder.a.run.app",
+    "PROCESSOR_ISSUER_URI": "https://processor-issuer.webc-staging.example.invalid",
+    "PROCESSOR_ISSUER_SUBJECT": "cf-worker:webc-agent-staging:media-processor",
+    "PROCESSOR_GRANT_KEY_ID": "staging-pending",
+    "PROCESSOR_GRANT_KEY_NOT_AFTER": "0",
+    "PROCESSOR_VERSION": "pillow-13.0.0-f6-1"
   },
-  "d1_databases": [{
-    "binding": "DB",
-    "database_name": "webc-agent-staging",
-    "database_id": "00000000-0000-0000-0000-000000000006",
-    "migrations_dir": "../../migrations"
-  }],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "webc-agent-staging",
+      "database_id": "00000000-0000-0000-0000-000000000006",
+      "migrations_dir": "../../migrations"
+    }
+  ],
   "r2_buckets": [
     {
       "binding": "MEDIA_BUCKET",
       "bucket_name": "webc-agent-staging-media"
     }
   ],
-  "dev": { "ip": "127.0.0.1", "port": 8790, "local_protocol": "https" }
+  "dev": {
+    "ip": "127.0.0.1",
+    "port": 8790,
+    "local_protocol": "https"
+  },
+  "services": [
+    {
+      "binding": "PROCESSOR_ISSUER",
+      "service": "webc-processor-issuer-staging"
+    },
+    {
+      "binding": "PROCESSOR_AUTHORITY",
+      "service": "webc-processor-authority-staging"
+    }
+  ]
 }

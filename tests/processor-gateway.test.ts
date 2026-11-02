@@ -89,3 +89,30 @@ test('F9A full staged transport consumes shared D1 replay and persists unaccepte
   assert.equal(await c.db.prepare('SELECT COUNT(*) AS n FROM media_processing_evidence').first('n'),1);
  }finally{await c.mf.dispose();}
 });
+
+
+test('F9E operator aggregate export distinguishes verified/redacted/unknown signatures without secret fields',async()=>{
+ const clock=()=>1000000,id=await identity(clock),snapshots:unknown[]=[];
+ const gateway=createProcessorGateway('staging',{verifyCaller:id.verify,enabled:()=>false,ready:async()=>false,
+  binding:{fetch:async()=>{throw Error();}},diagnosticsEnabled:true,diagnosticSink:s=>{assert.ok(Object.isFrozen(s));snapshots.push(s);}});
+ const token=await id.token(),redacted=token.replace(/[^.]+$/,'SIGNATURE_REMOVED_BY_GOOGLE');
+ for(const [value,status] of [[token,503],[redacted,401],['malformed-private-material',401]] as const){
+  assert.equal((await gateway.fetch(new Request(audience+'/readyz',{headers:{authorization:'Bearer '+value,
+   cookie:'private-cookie','x-processing-grant':'private-grant'}}))).status,status);
+ }
+ assert.deepEqual(snapshots.at(-1),{event:'processor_gateway_aggregate',schema:1,authAccepted:1,authRejected:2,
+  signatureVerified:1,signatureRedacted:1,signatureUnverified:1,unavailable:1,processingRejected:0,completed:0,busy:false,stopping:false});
+ const serialized=JSON.stringify(snapshots);
+ for(const forbidden of [token,redacted,'private-cookie','private-grant','malformed-private-material','authorization',subject,email])assert.equal(serialized.includes(forbidden),false);
+});
+test('F9E diagnostics default off; failing sink and public diagnostic URL cannot bypass verification',async()=>{
+ const id=await identity(()=>1000000);let exported=0;
+ const base={verifyCaller:id.verify,enabled:()=>true,ready:async()=>true,binding:{fetch:async()=>{throw Error();}},diagnosticSink:()=>{exported++;throw Error('private failure');}};
+ const disabled=createProcessorGateway('staging',base);
+ assert.equal((await disabled.fetch(new Request(audience+'/diagnostics'))).status,401);assert.equal(exported,0);
+ const enabled=createProcessorGateway('staging',{...base,diagnosticsEnabled:true});
+ assert.equal((await enabled.fetch(new Request(audience+'/diagnostics'))).status,401);
+ assert.equal((await enabled.fetch(new Request(audience+'/diagnostics',{headers:{authorization:'Bearer '+await id.token()}}))).status,404);
+ assert.equal(exported,2);
+ assert.throws(()=>createProcessorGateway('production',{...base,diagnosticsEnabled:true}));
+});

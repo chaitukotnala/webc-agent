@@ -37,7 +37,7 @@ test('F9B end-to-end: issuer → STS JWKS/condition → IAM → gateway → spli
   const authority=sharedProcessorAuthority(c.db,keys.grant,()=>authorityEnabled,c.clock,keys.channel);
   const authorityFetch:typeof fetch=async(input,init)=>authority(new Request(input,init));
   // The gateway is constructed with the channel key map only; it never receives the grant key.
-  const remote=new RemoteProcessorAuthority('https://processor-authority.webc-staging.example.invalid',keys.channel,authorityFetch,c.clock);
+  const remote=new RemoteProcessorAuthority('https://processor-authority.webc-staging.aiwebc.in',keys.channel,authorityFetch,c.clock);
   const output=new Uint8Array(await readFile('tests/fixtures/jpeg/normalized-srgb.jpg'));
   const decoder={async decode(bytes:Uint8Array){
    decodes++;if(revoked)await c.db.prepare("UPDATE users SET status='disabled' WHERE id=?").bind(c.owner.subject).run();
@@ -90,11 +90,11 @@ test('F9B/F6 a gateway holding only the channel key cannot forge an accepted gra
   const grant:ProcessorGrant={environment:'staging',tenant:await computeMediaHash(new TextEncoder().encode(c.org)),job:job.id,lease,
    nonce:crypto.randomUUID(),issuedAt:c.clock()/1000,sourceHash:await computeMediaHash(source),keyId:'staging',policy:'jpeg-srgb-normalize-v1',processorVersion:'test'};
   const authority=sharedProcessorAuthority(c.db,keys.grant,()=>true,c.clock,keys.channel);
-  const remote=new RemoteProcessorAuthority('https://processor-authority.webc-staging.example.invalid',keys.channel,async(i,init)=>authority(new Request(i,init)),c.clock);
+  const remote=new RemoteProcessorAuthority('https://processor-authority.webc-staging.aiwebc.in',keys.channel,async(i,init)=>authority(new Request(i,init)),c.clock);
   await assert.rejects(remote.consume(grant,await signProcessorGrant(keys.channelKey,grant),source));
   await remote.consume(grant,await signProcessorGrant(keys.grantKey,grant),source);
   // Acknowledgements are channel-keyed: a verifier holding only the grant key rejects them.
-  const grantOnly=new RemoteProcessorAuthority('https://processor-authority.webc-staging.example.invalid',keys.grant,async(i,init)=>authority(new Request(i,init)),c.clock);
+  const grantOnly=new RemoteProcessorAuthority('https://processor-authority.webc-staging.aiwebc.in',keys.grant,async(i,init)=>authority(new Request(i,init)),c.clock);
   await assert.rejects(grantOnly.recheck(grant,await signProcessorGrant(keys.grantKey,grant),source));
  }finally{await c.mf.dispose();}
 });
@@ -106,9 +106,9 @@ test('F9B authority Worker entry starts in workerd and fails closed without conf
  await build({entryPoints:['apps/mcp-server/src/processor-authority-worker.ts'],bundle:true,format:'esm',platform:'neutral',
   target:'es2022',outfile:out,logLevel:'silent',external:['node:*']});
  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,scriptPath:out,compatibilityFlags:['nodejs_compat'],
-  bindings:{APP_ENV:'staging',PROCESSOR_AUTHORITY_ENABLED:'false',PROCESSOR_AUTHORITY_ORIGIN:'https://processor-authority.webc-staging.example.invalid'}} as never));
+  bindings:{APP_ENV:'staging',PROCESSOR_AUTHORITY_ENABLED:'false',PROCESSOR_AUTHORITY_ORIGIN:'https://processor-authority.webc-staging.aiwebc.in'}} as never));
  try{
-  const response=await mf.dispatchFetch('https://processor-authority.webc-staging.example.invalid/v1/consume',{method:'POST'});
+  const response=await mf.dispatchFetch('https://processor-authority.webc-staging.aiwebc.in/v1/consume',{method:'POST'});
   assert.equal(response.status,503);assert.equal(response.headers.get('cache-control'),'no-store');
  }finally{await mf.dispose();}
 });
@@ -120,9 +120,9 @@ test('F9B staging keys and authority Worker reject shared keys, wrong origins an
   await assert.rejects(importStagingProcessorKeys({grant:b64(5),channel:b64(6),keyId:'k',notAfter:'2000000',...bad},now));
  for(const origin of ['https://aiwebc.in','https://www.aiwebc.in','http://processor-authority.example','https://x.workers.dev',
   'https://processor-authority.example/path','https://localhost','https://processor-authority.example:8443'])assert.equal(isStagingAuthorityOrigin(origin),false,origin);
- assert.equal(isStagingAuthorityOrigin('https://processor-authority.webc-staging.example.invalid'),true);
+ assert.equal(isStagingAuthorityOrigin('https://processor-authority.webc-staging.aiwebc.in'),true);
  const c=await fixture();try{
-  const origin='https://processor-authority.webc-staging.example.invalid',handler=createAuthorityHandler(c.clock);
+  const origin='https://processor-authority.webc-staging.aiwebc.in',handler=createAuthorityHandler(c.clock);
   const env={APP_ENV:'staging',PROCESSOR_AUTHORITY_ENABLED:'true',PROCESSOR_AUTHORITY_ORIGIN:origin,DB:c.db,
    PROCESSOR_GRANT_KEY:b64(7),PROCESSOR_CHANNEL_KEY:b64(8),PROCESSOR_GRANT_KEY_ID:'staging',PROCESSOR_GRANT_KEY_NOT_AFTER:String(c.clock()+600_000)};
   const post=(url=origin+'/v1/consume')=>new Request(url,{method:'POST',headers:{'content-type':'image/jpeg'},body:new Uint8Array([1])});

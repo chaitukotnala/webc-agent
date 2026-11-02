@@ -22,13 +22,8 @@ export async function importStagingProcessorKeys(env:{grant?:string|undefined;ch
    channel:new Map([[keyId,{key:channelKey,notAfter}]]) as ProcessorKeys};
  }finally{grant.fill(0);channel.fill(0);}
 }
-const PRODUCTION_HOSTS=new Set(['aiwebc.in','www.aiwebc.in']);
-/** F5: the authority must be served only on one exact, approved, non-production HTTPS staging origin. */
+/** F9E: owner-approved exact origin. No wildcard, alternate host or URL normalization. */
+export const STAGING_AUTHORITY_ORIGIN='https://processor-authority.webc-staging.aiwebc.in';
 export function isStagingAuthorityOrigin(value:unknown):value is string{
- if(typeof value!=='string'||value.length>200)return false;
- try{
-  const u=new URL(value);
-  return u.protocol==='https:'&&u.origin===value&&!u.port&&!PRODUCTION_HOSTS.has(u.hostname)&&
-   !u.hostname.endsWith('.workers.dev')&&u.hostname.includes('.')&&!/^(localhost|127\.|\[)/.test(u.hostname);
- }catch{return false;}
+ return value===STAGING_AUTHORITY_ORIGIN;
 }

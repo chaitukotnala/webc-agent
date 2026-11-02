@@ -2,12 +2,15 @@ import type { D1Database } from '@cloudflare/workers-types';
 import { HttpError, type Identity } from '@aiwebc/identity';
 import { MediaStore, Store, type MediaAssetRecord, type MediaStorageAdapter } from '@aiwebc/data';
 import { MAX_UPLOAD_BYTES } from '@aiwebc/security';
+import {RawMediaProcessing,type RawNormalizer} from './raw-media-processing.ts';
 
 export interface MediaRouteOptions {
   mediaStorage?: MediaStorageAdapter | undefined;
   now?: (() => number) | undefined;
   appEnv?: string | undefined;
   storageAvailable?: boolean;
+  processor?:RawNormalizer|null;
+  processingEnabled?:boolean;
 }
 
 function publicAsset(asset: MediaAssetRecord) {
@@ -40,6 +43,7 @@ export async function handleMedia(
       const assets = storageAvailable ? (await store.listAssets(org)).map(publicAsset) : [];
       return json({
         assets,
+        processingEnabled:options.processingEnabled===true,
         uploadsEnabled: storageAvailable,
         videoUploadsEnabled: storageAvailable && ['local','test'].includes(options.appEnv ?? ''),
         storageStatus: storageAvailable ? 'available' : 'unavailable',
@@ -52,6 +56,33 @@ export async function handleMedia(
   }
 
   if (!storageAvailable) throw new HttpError(503, 'Media operations are disabled in staging or when storage/schema configuration is unavailable.');
+
+  if(segments[0]==='processing'){
+    if(!options.processor||!options.processingEnabled||!options.mediaStorage)throw new HttpError(503,'Processing unavailable');
+    const flow=new RawMediaProcessing(db,identity,options.mediaStorage,options.processor,()=>options.processingEnabled===true,now);
+    if(segments.length===2&&segments[1]==='upload'&&method==='POST'){
+      if(request.headers.get('content-type')?.split(';')[0]!=='image/jpeg')throw new HttpError(415,'JPEG required');
+      const intent=url.searchParams.get('intent');if(!intent)throw new HttpError(400,'Upload intent required');
+      const reader=request.body?.getReader(),chunks:Uint8Array[]=[];let size=0;
+      try{while(reader){const part=await reader.read();if(part.done)break;size+=part.value.length;
+        if(size>MAX_UPLOAD_BYTES)throw new HttpError(413,'Upload too large');chunks.push(part.value);}}
+      finally{await reader?.cancel();}
+      const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
+      const job=await flow.upload(org,intent,bytes,'image/jpeg');
+      return json({job,rawAsset:null,assurance:'unaccepted',publishEligible:false},201);
+    }
+    const id=segments[1];if(!id)throw new HttpError(404,'Processing unavailable');
+    if(segments.length===2&&method==='GET')return json(await flow.diagnostics(org,id));
+    if(segments.length===3&&method==='POST'){
+      if(segments[2]==='cancel')return json(await flow.cancel(org,id));
+      if(segments[2]==='process'){
+        const result=await flow.process(org,id,request.signal);
+        return json({jobId:id,state:'processed_candidate',derivative:publicAsset(result.asset),rawAsset:null,
+          assurance:'unaccepted',publishEligible:false});
+      }
+    }
+    throw new HttpError(405,'Method not allowed');
+  }
 
   if (segments.length === 1 && segments[0] === 'operations') {
     if (method !== 'GET') throw new HttpError(405,'Method not allowed');

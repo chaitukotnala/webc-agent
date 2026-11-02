@@ -46,9 +46,11 @@ test('F9A remote authority refuses forged acknowledgements and redirects',async(
 });
 test('F9A configuration detects unsafe/unknown fields and example cannot start processing',async()=>{
  const template=JSON.parse(await readFile('infra/processor/gateway-config.example.json','utf8'));
- const config=validateGatewayConfig(template);assert.equal(config.enabled,false);assert.ok(config.keyNotAfter<Date.now());
+ const config=validateGatewayConfig(template);assert.equal(config.enabled,false);assert.equal(config.diagnosticsEnabled,false);
+ const {diagnosticsEnabled:_,...oldConfig}=template;assert.equal(validateGatewayConfig(oldConfig).diagnosticsEnabled,false);
+ assert.equal(validateGatewayConfig({...template,diagnosticsEnabled:true}).diagnosticsEnabled,true);assert.ok(config.keyNotAfter<Date.now());
  for(const change of [{environment:'production'},{authorityOrigin:'http://localhost'},{audience:'https://wrong.example'},
-  {secret:'not-allowed'},{callerSubject:'user'},{enabled:'true'}]){
+  {diagnosticsEnabled:'true'},{authorityOrigin:'https://processor-authority.webc-staging.example.invalid'},{authorityOrigin:template.authorityOrigin+'/'},{authorityOrigin:'https://aiwebc.in'},{authorityOrigin:'https://www.aiwebc.in'},{authorityOrigin:'https://a.workers.dev'},{secret:'not-allowed'},{callerSubject:'user'},{enabled:'true'}]){
   assert.throws(()=>validateGatewayConfig({...template,...change}));
  }
 });

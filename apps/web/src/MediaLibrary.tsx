@@ -67,6 +67,11 @@ export function MediaLibrary({ org, canManage, isOwner, api }: MediaLibraryProps
   const [storageNotice, setStorageNotice] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [processingEnabled,setProcessingEnabled]=useState(false);
+  const [processingStatus,setProcessingStatus]=useState('');
+  const [processingJob,setProcessingJob]=useState<string|null>(null);
+  const [processingBusy,setProcessingBusy]=useState(false);
+  const processingInput=useRef<HTMLInputElement|null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -82,8 +87,10 @@ export function MediaLibrary({ org, canManage, isOwner, api }: MediaLibraryProps
         videoUploadsEnabled?: boolean;
         storageStatus?: string;
         storageMessage?: string;
+        processingEnabled?:boolean;
       }>(prefix);
       setAssets(res.assets || []);
+      setProcessingEnabled(res.processingEnabled===true);
       setVideoUploadsEnabled(res.videoUploadsEnabled === true);
       if (res.uploadsEnabled === false) {
         setUploadsEnabled(false);
@@ -105,6 +112,21 @@ export function MediaLibrary({ org, canManage, isOwner, api }: MediaLibraryProps
     setNotice('');
     void loadAssets();
   }, [loadAssets]);
+
+  const processOriginal=async(file:File)=>{
+    if(file.size>MAX_UPLOAD_BYTES||file.type!=='image/jpeg'){setError('Choose a JPEG original up to 2 MB.');return;}
+    setProcessingBusy(true);setError('');setProcessingJob(null);setProcessingStatus('Uploading private original…');
+    try{
+      const {intent}=await api<{intent:{id:string}}>(`${prefix}/intent`,{method:'POST',body:JSON.stringify({expectedMime:'image/jpeg',maxBytes:file.size})});
+      const {job}=await api<{job:{id:string}}>(`${prefix}/processing/upload?intent=${encodeURIComponent(intent.id)}`,
+        {method:'POST',headers:{'content-type':'image/jpeg'},body:await file.arrayBuffer()});
+      setProcessingJob(job.id);setProcessingStatus('Processing original…');
+      const result=await api<{derivative:MediaAsset}>(`${prefix}/processing/${encodeURIComponent(job.id)}/process`,{method:'POST',body:'{}'});
+      setProcessingStatus(`Candidate derivative ${result.derivative.id} verified. Original retained. Independent acceptance pending; publishing unavailable.`);
+      await loadAssets();
+    }catch{setProcessingStatus('Processing failed or interrupted. Publishing unavailable. Check status before retrying; an upload may need recovery.');}
+    finally{setProcessingBusy(false);}
+  };
 
   // Update transformation preview canvas whenever transformation parameters change
   useEffect(() => {
@@ -407,6 +429,16 @@ export function MediaLibrary({ org, canManage, isOwner, api }: MediaLibraryProps
       </p>
 
       {canManage&&videoUploadsEnabled&&<VideoUpload org={org} api={api} disabled={!uploadsEnabled||uploading} onUploaded={()=>void loadAssets()}/>}
+      {isOwner&&processingEnabled&&<div className="notice warning">
+        <input ref={processingInput} type="file" accept="image/jpeg" aria-label="Choose original JPEG for processing" hidden
+          onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void processOriginal(file);}}/>
+        <button disabled={processingBusy||!uploadsEnabled} onClick={()=>processingInput.current?.click()}>Process original JPEG</button>
+        {processingJob&&<>
+          <button onClick={()=>void api<{state:string}>(`${prefix}/processing/${encodeURIComponent(processingJob)}`).then(r=>setProcessingStatus(`Processing status: ${r.state}. Publishing unavailable.`)).catch(()=>setProcessingStatus('Processing status unavailable.'))}>Check processing status</button>
+          {processingBusy&&<button onClick={()=>void api(`${prefix}/processing/${encodeURIComponent(processingJob)}/cancel`,{method:'POST',body:'{}'}).then(()=>setProcessingStatus('Cancellation recorded. Storage recovery may still be pending; quota retained.')).catch(()=>setProcessingStatus('Cancellation could not be confirmed. Check processing status.'))}>Cancel processing</button>}
+        </>}
+        <p role="status" aria-live="polite">{processingStatus||'Private processing produces an unaccepted candidate; publishing remains unavailable.'}</p>
+      </div>}
       {storageNotice && (
         <div className="notice warning" role="status">
           <strong>Storage notice:</strong> {storageNotice}

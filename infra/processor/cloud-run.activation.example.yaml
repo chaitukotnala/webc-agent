@@ -1,0 +1,63 @@
+# F9D disabled bootstrap; accepted decoder digest/adapter remains REQUIRED until F7 isolation passes.
+
+# Template only. Replace REQUIRED values after owner approval and offline review.
+# Does not establish read-only filesystem/network isolation for a decoder.
+# F9B/F1: Cloudflare Workers call over the public internet; "internal" ingress would reject them.
+# Ingress "all" is safe only with IAM required (invoker-iam-disabled false, no allUsers/allAuthenticatedUsers).
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: webc-processor-staging
+  labels:
+    cloud.googleapis.com/location: asia-south1
+  annotations:
+    run.googleapis.com/minScale: '0'
+    run.googleapis.com/maxScale: '1'
+    run.googleapis.com/ingress: all
+    run.googleapis.com/invoker-iam-disabled: 'false'
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: '0'
+        autoscaling.knative.dev/maxScale: '1'
+        run.googleapis.com/execution-environment: gen2
+        run.googleapis.com/startup-cpu-boost: 'false'
+        run.googleapis.com/cpu-throttling: 'true'
+    spec:
+      serviceAccountName: REQUIRED_STAGING_RUNTIME_SERVICE_ACCOUNT
+      containerConcurrency: 1
+      timeoutSeconds: 10
+      containers:
+        - image: REQUIRED_REVIEWED_BROKER_IMAGE_DIGEST
+          ports:
+            - containerPort: 8080
+          resources:
+            limits:
+              cpu: '1'
+              memory: 512Mi
+          startupProbe:
+            tcpSocket:
+              port: 8080
+          livenessProbe:
+            tcpSocket:
+              port: 8080
+          volumeMounts:
+            - name: config
+              mountPath: /var/run/processor
+            - name: channel
+              mountPath: /var/run/secrets/processor-channel
+      volumes:
+        - name: config
+          secret:
+            secretName: REQUIRED_REVIEWED_STAGING_CONFIG
+            items:
+              - key: REQUIRED_PINNED_VERSION
+                path: config.json
+        # F9B/F6: channel key only. The grant-signing key is never mounted in Cloud Run.
+        - name: channel
+          secret:
+            secretName: REQUIRED_STAGING_CHANNEL_SECRET
+            items:
+              - key: REQUIRED_PINNED_VERSION
+                path: key

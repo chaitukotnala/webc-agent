@@ -1,3 +1,4 @@
+
 # Template only. Replace REQUIRED values after owner approval and offline review.
 # Does not establish read-only filesystem/network isolation for a decoder.
 # F9B/F1: Cloudflare Workers call over the public internet; "internal" ingress would reject them.

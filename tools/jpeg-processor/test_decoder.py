@@ -25,5 +25,6 @@ class DecoderTests(unittest.TestCase):
             self.assertIn(value,args)
         for forbidden in ['-v','--mount','--env','--privileged','-p']:
             self.assertNotIn(forbidden,args)
+        self.assertEqual(profile('sha256:'+'a'*64,'synthetic')[-1],'sha256:'+'a'*64)
         with self.assertRaises(ValueError):profile('floating:latest','synthetic')
 if __name__=='__main__':unittest.main()

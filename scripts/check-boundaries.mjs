@@ -55,3 +55,19 @@ assert.deepEqual(staging.d1_databases, [{ binding: 'DB', database_name: 'webc-ag
 for (const name of ['INSTAGRAM_APP_SECRET', 'INSTAGRAM_CALLBACK_APP_SECRET', 'INSTAGRAM_CREDENTIAL_KEY', 'MEDIA_EGRESS_KEYS', 'CLERK_JWT_KEY', 'ALLOW_TEST_IDENTITY'])
   assert.ok(!Object.hasOwn(staging.vars, name), 'No secrets/test principal in staging template: ' + name);
 console.log('Inert staging template and separate placeholder D1 verified.');
+
+assert.equal(staging.vars.TRUSTED_MEDIA_PROCESSING_ENABLED, 'false');
+for (const name of ['PROCESSOR_GRANT_KEY','PROCESSOR_CHANNEL_KEY']) assert.equal(staging.vars[name],undefined);
+
+// Negative probes are operator/test-only capabilities, never application code or routes.
+function checkNoCanaryImport(path) {
+ for (const entry of readdirSync(path, {withFileTypes:true})) {
+  if (['node_modules','dist','.wrangler'].includes(entry.name)) continue;
+  const file=path+'/'+entry.name;
+  if (entry.isDirectory()) checkNoCanaryImport(file);
+  else if (/\.[cm]?[jt]sx?$/.test(entry.name)) assert.ok(!readFileSync(file,'utf8').includes('processor-canary'), 'Canary probe imported into application: '+file);
+ }
+}
+checkNoCanaryImport('apps');checkNoCanaryImport('packages');
+assert.equal(staging.vars.PROCESSOR_AUTHORITY_ORIGIN,'https://processor-authority.webc-staging.aiwebc.in');
+assert.equal(json('infra/processor/gateway-config.example.json').diagnosticsEnabled,false);

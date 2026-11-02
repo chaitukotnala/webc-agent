@@ -11,7 +11,7 @@ import uuid
 
 LIMIT = 2_000_000
 def profile(image, name):
-    if not re.fullmatch(r'[a-z0-9./:_-]+@sha256:[a-f0-9]{64}', image):
+    if not re.fullmatch(r'(?:[a-z0-9./:_-]+@)?sha256:[a-f0-9]{64}', image):
         raise ValueError('Pinned image digest required')
     return ['docker','create','--pull=never','--rm','--name',name,'--network=none','--read-only',
             '--user=65532:65532','--cap-drop=ALL','--security-opt=no-new-privileges',

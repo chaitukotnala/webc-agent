@@ -44,6 +44,7 @@ try {
   const jsonRequests = [];
   let m3Jobs = [];
   let mediaAssets = [];
+  let processingEnabled=false,processingFails=false;
   let publishingJobs = [];
   let publishingVerified=false;
   let publishingRevoked=false;
@@ -62,7 +63,7 @@ try {
     if (!url.pathname.startsWith('/api/')) { await route.continue(); return; }
     const path = url.pathname;
     const method = route.request().method();
-    const isBinaryMediaUpload = method === 'POST' && path.includes('/media/upload');
+    const isBinaryMediaUpload = method === 'POST' && (/\/media\/(?:processing\/)?upload/.test(path));
     // Mirror the Worker gate: every non-GET API request must be application/json with a JSON object body (except binary media upload).
     if (method !== 'GET' && method !== 'OPTIONS') {
       const contentType = (route.request().headers()['content-type'] ?? '').split(';')[0].trim();
@@ -90,6 +91,11 @@ try {
     if (path === '/api/organizations') result = { organizations: [
       {id:'org-studio',name:'The Creative Studio',role:studioRole}, {id:'org-other',name:'Second workspace',role:'member'}
     ] };
+    else if(path.includes('/media/processing/')){
+      if(path.endsWith('/upload'))result={job:{id:'processing-synthetic'}};
+      else if(path.endsWith('/process')){if(processingFails){status=503;result={error:'Processing pending recovery'};}else result={derivative:{id:'candidate-synthetic'},assurance:'unaccepted',publishEligible:false};}
+      else result={state:'failed',publishEligible:false};
+    }
     else if (path.includes('/media')) {
       if (path.endsWith('/intent') && method === 'POST') {
         result = { intent: { id: 'intent-synth-1', maxBytes: 2000000, expectedMime: 'image/jpeg', expiresAt: Date.now() + 900000 } };
@@ -123,7 +129,7 @@ try {
         });
         return;
       } else if (path.endsWith('/media') && method === 'GET') {
-        result = { assets: mediaAssets, uploadsEnabled: true, videoUploadsEnabled: false, storageStatus: 'available' };
+        result = { assets: mediaAssets, processingEnabled, uploadsEnabled: true, videoUploadsEnabled: false, storageStatus: 'available' };
       } else if (method === 'DELETE') {
         mediaAssets = [];
         result = { deleted: true };
@@ -667,6 +673,22 @@ try {
   await page.getByRole('button', { name: 'Workspace', exact: true }).click();
   await page.getByRole('heading', { name: 'The Creative Studio', exact: true }).waitFor();
   check('Media library uploads JPEG, verifies metadata stripping, displays clean card, and deletes without overflow');
+  assert.equal(await page.getByRole('button',{name:'Process original JPEG',exact:true}).count(),0);
+  processingEnabled=true;
+  await page.getByRole('button',{name:'Workspace',exact:true}).click();
+  await page.getByRole('button',{name:'Media',exact:true}).click();
+  await page.getByRole('button',{name:'Process original JPEG',exact:true}).waitFor();
+  await page.getByLabel('Choose original JPEG for processing').setInputFiles({name:'original.jpg',mimeType:'image/jpeg',buffer:Buffer.from(jpegFixture,'base64')});
+  await page.getByText('Candidate derivative candidate-synthetic verified. Original retained. Independent acceptance pending; publishing unavailable.').waitFor();
+  processingFails=true;
+  await page.getByLabel('Choose original JPEG for processing').setInputFiles({name:'original.jpg',mimeType:'image/jpeg',buffer:Buffer.from(jpegFixture,'base64')});
+  await page.getByText('Processing failed or interrupted. Publishing unavailable. Check status before retrying; an upload may need recovery.').waitFor();
+  await page.getByRole('button',{name:'Check processing status',exact:true}).click();
+  await page.getByText('Processing status: failed. Publishing unavailable.').waitFor();
+  processingEnabled=false;
+  await page.getByRole('button',{name:'Workspace',exact:true}).click();
+  check('Staging processing is hidden by default; enabled candidate identity, failure and recovery status are visible');
+
 
   // AI Assistant Drafting Dialog test
   await page.getByRole('button', { name: '✨ AI Assistant', exact: true }).click();

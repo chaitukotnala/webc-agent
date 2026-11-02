@@ -133,7 +133,7 @@ test('F9B infrastructure templates stay inert, route-less and least-privilege',a
  assert.equal(authority.workers_dev,false);assert.equal(authority.preview_urls,false);
  assert.equal(authority.vars.PROCESSOR_AUTHORITY_ENABLED,'false');
  assert.deepEqual(authority.routes,[{pattern:new URL(authority.vars.PROCESSOR_AUTHORITY_ORIGIN).hostname,custom_domain:true}]);
- assert.match(authority.vars.PROCESSOR_AUTHORITY_ORIGIN,/\.example\.invalid$/);
+ assert.equal(authority.vars.PROCESSOR_AUTHORITY_ORIGIN,'https://processor-authority.webc-staging.aiwebc.in');
  for(const k of ['PROCESSOR_GRANT_KEY','PROCESSOR_CHANNEL_KEY'])assert.equal(authority.vars[k],undefined);
  const run=await readFile('infra/processor/cloud-run.gateway.yaml','utf8');
  const runConfig=run.split(/\r?\n/).filter(line=>!line.trimStart().startsWith('#')).join('\n');
@@ -142,7 +142,12 @@ test('F9B infrastructure templates stay inert, route-less and least-privilege',a
  assert.match(runConfig,/mountPath: \/var\/run\/secrets\/processor-channel/);
  assert.match(await readFile('apps/processor-gateway/main.ts','utf8'),/\/var\/run\/secrets\/processor-channel\/key/);
  const staging=JSON.parse(await readFile('infra/cloudflare/wrangler.staging.json','utf8'));
- assert.equal(staging.services,undefined,'Main staging template is not wired to the issuer');
+ assert.deepEqual(staging.services,[{binding:'PROCESSOR_ISSUER',service:'webc-processor-issuer-staging'},{binding:'PROCESSOR_AUTHORITY',service:'webc-processor-authority-staging'}]);
+ assert.equal(staging.vars.TRUSTED_MEDIA_PROCESSING_ENABLED,'false');
+ assert.equal(staging.vars.PROCESSOR_ISSUER_URI,issuer.vars.PROCESSOR_ISSUER_URI);
+ assert.equal(staging.vars.PROCESSOR_ISSUER_SUBJECT,issuer.vars.PROCESSOR_ISSUER_SUBJECT);
+ assert.equal('https:'+staging.vars.PROCESSOR_PROVIDER_AUDIENCE,issuer.vars.PROCESSOR_ISSUER_AUDIENCE);
+ assert.equal(staging.vars.PROCESSOR_AUTHORITY_ORIGIN,authority.vars.PROCESSOR_AUTHORITY_ORIGIN);
  assert.equal(staging.vars.INSTAGRAM_MEDIA_EGRESS_ENABLED,'false');assert.equal(staging.vars.INSTAGRAM_PUBLISHING_ENABLED,'false');
 });
 

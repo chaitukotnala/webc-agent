@@ -1,3 +1,31 @@
+# Current checkpoint — F9D owner configuration prepared; complete canary readiness blocked
+
+**F9D-PREP-01**, 2026-11-02, Codex. Branch m3-ai-content-studio; unchanged HEAD 34cb11a6fbd864a36d08d01d80799aa4652898dd. All F9C and owner changes preserved, including existing gateway YAML and private Wrangler files. No cloud queries/mutations, deployments, owner/cloud secrets, IAM/billing changes, remote migrations, activation, egress, publishing, Cron, commit or push. Official documentation retrieval and local synthetic checks only.
+
+Prepared print-only individual owner commands, disabled absolute-path config-copy tool, separate capped asia-south1 Cloud Run manifest (min 0/max 1, concurrency 1, 1 CPU/512Mi, IAM required, only config/channel mounts), default-offline canary runner with explicit later owner execution modes, AC1–AC13 ledger, migration preflight, observability/cost checklist and data-preserving rollback. New files and exact commands in [F9D preparation report](../M3_F9D_STAGING_ACTIVATION_PREPARATION_REPORT.md); D061. Runtime F6–F9C not rebuilt or modified by F9D.
+
+Fresh verification: npm run check **394/394 PASS**, zero failures/skips/cancellations; boundaries/typecheck/builds PASS. Separate preparation/preflight tests **11/11**, migration/recovery **2/2**, both pinned SQL checksums, PowerShell catalog and six runbook code blocks parse, and diff check PASS. Logs work/m3-f9d/. UI/Studio not rerun for tooling-only work; prior F9C results remain historical.
+
+Ready for owner configuration review. Full canary preparation remains PARTIAL: F2 aggregate export, signed-negative/exact-grant/outage/revocation probe hooks and actual authority-hostname source/config change are outstanding. Do not label AC1–AC13 executable/accepted as a whole. Linux decoder isolation/adapter, independent F8 QA, durable all-writer quiescence and real cloud acceptance remain BLOCKED; activation NO-GO. Retain raw quota and newer R2/D1 data during rollback. Next: review preparation package, complete those specific probe/hostname prerequisites locally, obtain independent acceptance and separately authorize each later remote step. No automatic activation follows this handoff.
+
+
+---
+
+# Current checkpoint — M3-F9C application integration verified locally; activation blocked
+
+Checkpoint **F9C-LOCAL-01**, 2026-11-02 (Asia/Calcutta), Codex. Branch `m3-ai-content-studio`, baseline/unchanged HEAD `34cb11a6fbd864a36d08d01d80799aa4652898dd`. Local work is uncommitted; nothing staged. Preserved owner `.gitignore`, `.vscode/settings.json`, existing Cloud Run YAML change and untracked M4 planning document; private Wrangler files untouched. No deployment, cloud/Meta call, IAM/secret/remote migration, activation, Cron, publishing, commit or push.
+
+**M3-F9C local implementation DONE (developer verification).** Main staging app now composes the existing F9B issuer/client behind an explicit false-by-default flag; authenticated original JPEG upload/job/status/process/cancel routes produce a separate private derivative and immutable unaccepted D1 evidence. Owner UI exposes explicit processing/status/failure/candidate identity. Missing configuration/bindings fail closed; disabled uploads/mock workflows preserved. Added cancellation/abort completion fences and conservative raw/output recovery diagnostics. Raw quota remains retained without all-writer proof. No accepted publishing provider/attestation introduced; publishEligible remains false.
+
+Fresh verification: **npm run check 394/394 PASS**, zero failures/skips/cancellations; boundaries/typecheck/Worker and Vite builds PASS. Focused 26/26, UI 27/27, Studio 13/13, synthetic smoke/staging preparation/diff PASS. Final template consistency 1/1 and staging rerun PASS. Logs: `work/m3-f9c/`. Initial fixture/type/browser failures and corrections recorded in report. Developer tests do not establish independent QA or cloud acceptance.
+
+Files: new processor-app-config and processor-app tests; main index/API/media routes/raw orchestration; MediaLibrary; inert staging template; staging/boundary/UI scripts; issuer template test; F9C report and three handoffs. Exact inventory and diagram: [F9C integration report](../M3_F9C_STAGING_PROCESSOR_INTEGRATION_REPORT.md). Decision D060 supersedes only earlier deferral of main application wiring.
+
+**Activation NO-GO.** F9B authority hostname remains an unusable placeholder; owner-reviewed actual hostname/shared D1/keys/version and cloud WIF/IAM/signature-canary acceptance, accepted Linux decoder/isolation, durable all-writer drain proof and independent F8 QA remain pending. F7 remains IN_PROGRESS overall; F8 deferred/not accepted. No M4 work. Next: owner/Astra and independent reviewer review F9C and resolve those blockers; any later remote action requires separate explicit authorization. Keep trusted processing, egress, publishing and Cron disabled; retain quota/evidence during rollback.
+
+
+---
+
 # Current checkpoint — M3-F9B identity federation implemented locally; cloud acceptance blocked
 
 Checkpoint **F9B-LOCAL-02**, 2026-11-02 (Asia/Calcutta), GitHub Copilot. Branch `m3-ai-content-studio`, HEAD `d5b3576`. Changes uncommitted; nothing staged. Owner `.gitignore` and `.vscode/settings.json` preserved. No deployment, IAM change, secret creation, remote migration, billing change, commit, push, egress or publishing.
@@ -807,3 +835,30 @@ Remote tracking: up to date with origin/m3-ai-content-studio.
 Codex: M3-F7 IN_PROGRESS on bf651a6. Preserve owner changes. Design recorded; local verification pending; no Docker/Podman. No deployment or M4.
 
 F7-LOCAL-02 partial increment: additive 0024 shared replay table, server-only replay/authorization modules and focused tests added. Replay 2/2 and typecheck pass. Not integrated with F6 transport. Container/cloud/recovery/full regression remain pending; no completion claim.
+
+
+## F9E-LOCAL-01 — 2026-11-02 — Codex — local remediation; activation BLOCKED
+
+M3-F9E local gateway operator aggregate diagnostics (default off), controlled test/operator negative probes, and exact approved authority hostname implemented. Tests prove exact signed-grant replay rejection, identity/time negatives, scoped outages and during-decode revocation/cancel through local composition. Source/templates use https://processor-authority.webc-staging.aiwebc.in. Private owner config/previous changes preserved. No deployment, IAM/secret/billing/remote migration/activation/egress/publishing/Cron/Git action.
+
+Focused processor 18/18 and late-writer 2/2 PASS; typecheck PASS; pinned Windows Python 20/20 PASS; F7 local transport/adversarial 4/4 PASS; offline prep 11/11 PASS; UI27/27; Studio13/13; smoke/staging dry-run PASS. Full npm check still running; final result pending. Artifact/probe syntax PASS, no Linux execution.
+
+Linux BLOCKED (no Docker/Podman; WSL not installed). Verified offline decoder context/license hashes prepared in work/m3-f9e; image digest=null/full SBOM pending; no accepted decoder adapter. All-writer barrier BLOCKED: reproduced late raw/output arrivals after cancel/expiry; completion fenced, quota retained, no automatic original deletion. F8 QA deferred/unaccepted; real cloud AC1–AC13 NOT RUN. NO-GO real staging canary. See ../M3_F9E_CANARY_AND_ISOLATION_REPORT.md. Next: collect full check, finalize ledger, then independent Linux/F8/owner-cloud review; never waive writer proof for quota.
+
+
+## F9E-LOCAL-01 — 2026-11-02 — Codex — local remediation; activation BLOCKED
+
+M3-F9E local operator aggregate diagnostics (default off), controlled test/operator negative probes and approved exact authority hostname implemented. Source/templates use https://processor-authority.webc-staging.aiwebc.in. Owner/private config and earlier work preserved. No remote deployment/IAM/secrets/migrations/activation/egress/publishing/Cron/commit/push.
+
+Fresh focused processor18/18, late-writer2/2, Python20/20, F7 local transport/adversarial4/4, offline prep11/11 PASS; typecheck PASS; UI27/27, Studio13/13, smoke/staging dry-run PASS. Artifact/probe syntax PASS; Linux NOT RUN. Full npm check running, final result pending.
+
+Linux BLOCKED (Docker/Podman absent; WSL not installed), accepted image digest/full SBOM/adapter absent. Verified offline context prepared. All-writer proof BLOCKED: late raw/output writes after cancellation/expiry reproduced; completion fenced and raw quota held. F8 QA deferred/unaccepted; cloud AC1–AC13 NOT RUN. NO-GO real staging canary. Report: ../M3_F9E_CANARY_AND_ISOLATION_REPORT.md. Next collect full check and finalize ledger, then independent Linux/F8/owner-cloud acceptance without waiving writer proof.
+
+
+## F9E-LOCAL-01 FINAL — 2026-11-02 — Codex
+
+**M3-F9E overall BLOCKED; local A/B/C DONE with developer verification.** Fresh full npm run check400/400 PASS, exit0, zero failures/skips/cancellations; boundaries/typecheck/Worker/Vite builds PASS. Initial full run399/400 had one stale invalid-hostname template assertion; corrected exact-approved-host assertion, focused issuer10/10 PASS, then full rerun400/400 PASS. UI27/27; Studio13/13; smoke/staging dry-run; offline prep11/11; focused processor18/18; late-writer2/2; pinned Windows Python20/20; F7 local transport/adversarial4/4; runbook2/2/Python syntax/diff checks PASS. Logs work/m3-f9e; report ../M3_F9E_CANARY_AND_ISOLATION_REPORT.md.
+
+Ready for owner configuration review: default-off operator aggregates, reusable controlled negative harness, exact approved staging authority pin, verified offline build context and continuation commands. Linux isolation/image digest/full SBOM/accepted adapter BLOCKED (no Docker/Podman/Linux); all-writer durable proof BLOCKED (quota held); independent F8 QA deferred/unaccepted; cloud AC1–AC13 NOT RUN. **NO-GO real staging canary.** No deployment/IAM/secrets/remote migration/billing/activation/egress/publishing/Cron/commit/push. Owner and earlier work preserved; branch/HEAD unchanged.
+
+Next: execute exact reviewed artifact on owner-provided Linux runtime and collect confinement/corpus/termination/SBOM/licenses; resolve durable all-writer barrier or retain quota; obtain independent F8; separately authorize real cloud acceptance. Do not replace accepted-decoder placeholder or release uncertain quota on developer tests.

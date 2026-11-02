@@ -1,3 +1,34 @@
+# Active checkpoint — F9D-PREP-01 — 2026-11-02 — Codex
+
+| Task | Status | Evidence / remaining gate |
+|---|---|---|
+| M3-F9D-OWNER-TOOLING | DONE (local preparation) | Print-only setup/rollback catalog, disabled config copies, separate bounded Mumbai manifest, migration/cost/observability runbook. Ready for owner configuration review. |
+| M3-F9D-CANARY | IN_PROGRESS | Offline AC1–AC13 ledger and disabled/positive app canaries ready; F2 export and signed-negative/replay/outage/revocation hooks still required. Full execution target not yet satisfied. |
+| M3-F9D-VERIFY | DONE | Fresh full 394/394; prep 11/11; migration/recovery 2/2; checksum, PowerShell parse and diff PASS. |
+| M3-F9D-LINUX | BLOCKED | Accepted exact decoder digest/adapter and isolation probes absent. |
+| M3-F9D-F8 | BLOCKED | Independent QA deferred/not accepted. |
+| M3-F9D-QUIESCENCE | BLOCKED | No all-writer proof; retain quota and newer data. |
+| M3-F9D-CLOUD | BLOCKED | Actual hostname/source alignment, owner resource configuration and real AC1–AC13 evidence pending; no remote action authorized here. |
+
+Report: ../M3_F9D_STAGING_ACTIVATION_PREPARATION_REPORT.md. D061. No activation, Git mutation or remote changes; previous work preserved. Next: local probe/hostname prerequisites and owner/independent review, then separately approved remote steps. Historical entries follow unchanged.
+
+---
+
+# Active checkpoint — F9C-LOCAL-01 — 2026-11-02 — Codex
+
+| Task | Status | Evidence / next gate |
+|---|---|---|
+| M3-F9C-APP | DONE (local developer verification) | Existing F9B composition wired into staging app/API/UI behind false-by-default flag; fail-closed config, private originals/derivatives and unaccepted evidence. |
+| M3-F9C-VERIFY | DONE | Full check 394/394, focused 26/26, UI 27/27, Studio 13/13, smoke/staging/diff PASS; zero final failures/skips/cancellations. Logs work/m3-f9c/. |
+| M3-F9C-QUIESCENCE | BLOCKED (full proof) | Local cancellation/abort completion fences and conservative writer/recovery diagnostics DONE; quota retained without durable all-writer barrier. |
+| M3-F9C-ACTIVATION | BLOCKED | Approved real authority hostname/shared D1/configuration, F9B cloud checklist/canary, Linux decoder isolation, all-writer proof and independent F8 review required. |
+| M3-F8-INDEPENDENT-QA | NOT_STARTED — deferred/not accepted | Developer tests are not independent acceptance; include F9C in the review scope. |
+
+Report: ../M3_F9C_STAGING_PROCESSOR_INTEGRATION_REPORT.md. Decision D060. Unchanged HEAD 34cb11a; no remote/Git mutations; flags disabled. Next: local review and resolution of explicit activation blockers; no activation or quota release implied. Historical records, including the original IN_PROGRESS claim, are preserved below.
+
+
+---
+
 # Active checkpoint — F9-PREP-01 — 2026-11-01
 
 | Task | Status | Evidence / next gate |
@@ -478,3 +509,41 @@ M3-F9B IN_PROGRESS on d5b3576 under owner assignment (local implementation only)
 | M3-F9B-MAIN-WORKER-WIRING | NOT_STARTED | Main staging Worker service binding and disabled-flag composition need a separate reviewed change and approval. |
 | M3-F9B-CLOUD-ACCEPTANCE | BLOCKED | Owner-executed checklist (runbook Section 6) and AC1–AC13 with observed evidence; F7 Linux isolation and accepted decoder adapter. |
 | M3-F9B-INDEPENDENT-QA | BLOCKED | F8 independent review of F7/F9A/F9B not performed; required before any activation. |
+
+## F9C-LOCAL-01 — 2026-11-02 — Codex
+M3-F9C IN_PROGRESS: reuse F9B composition in main staging API, disabled by default; retain quota without all-writer proof. Owner F9C instruction authorizes local wiring and tests; no remote actions. Baseline 34cb11a.
+
+## F9D-PREP-01 — 2026-11-02 — Codex
+IN_PROGRESS: offline owner command catalog, canary/evidence protocol, rollback and migration preflight. Preserve F9C and owner work; no remote actions.
+
+
+### M3-F9E — 2026-11-02 — Codex — IN_PROGRESS
+
+Claimed local diagnostic export, controlled negative probes, approved authority hostname reconciliation, Linux artifact/isolation investigation and conservative all-writer quiescence review. No remote actions authorized. Checkpoint M3-F9E-2026-11-02; verification pending.
+
+
+## F9E-LOCAL-01 — 2026-11-02 — Codex — local remediation; activation BLOCKED
+
+M3-F9E local gateway operator aggregate diagnostics (default off), controlled test/operator negative probes, and exact approved authority hostname implemented. Tests prove exact signed-grant replay rejection, identity/time negatives, scoped outages and during-decode revocation/cancel through local composition. Source/templates use https://processor-authority.webc-staging.aiwebc.in. Private owner config/previous changes preserved. No deployment, IAM/secret/billing/remote migration/activation/egress/publishing/Cron/Git action.
+
+Focused processor 18/18 and late-writer 2/2 PASS; typecheck PASS; pinned Windows Python 20/20 PASS; F7 local transport/adversarial 4/4 PASS; offline prep 11/11 PASS; UI27/27; Studio13/13; smoke/staging dry-run PASS. Full npm check still running; final result pending. Artifact/probe syntax PASS, no Linux execution.
+
+Linux BLOCKED (no Docker/Podman; WSL not installed). Verified offline decoder context/license hashes prepared in work/m3-f9e; image digest=null/full SBOM pending; no accepted decoder adapter. All-writer barrier BLOCKED: reproduced late raw/output arrivals after cancel/expiry; completion fenced, quota retained, no automatic original deletion. F8 QA deferred/unaccepted; real cloud AC1–AC13 NOT RUN. NO-GO real staging canary. See ../M3_F9E_CANARY_AND_ISOLATION_REPORT.md. Next: collect full check, finalize ledger, then independent Linux/F8/owner-cloud review; never waive writer proof for quota.
+
+
+## F9E-LOCAL-01 — 2026-11-02 — Codex — local remediation; activation BLOCKED
+
+M3-F9E local operator aggregate diagnostics (default off), controlled test/operator negative probes and approved exact authority hostname implemented. Source/templates use https://processor-authority.webc-staging.aiwebc.in. Owner/private config and earlier work preserved. No remote deployment/IAM/secrets/migrations/activation/egress/publishing/Cron/commit/push.
+
+Fresh focused processor18/18, late-writer2/2, Python20/20, F7 local transport/adversarial4/4, offline prep11/11 PASS; typecheck PASS; UI27/27, Studio13/13, smoke/staging dry-run PASS. Artifact/probe syntax PASS; Linux NOT RUN. Full npm check running, final result pending.
+
+Linux BLOCKED (Docker/Podman absent; WSL not installed), accepted image digest/full SBOM/adapter absent. Verified offline context prepared. All-writer proof BLOCKED: late raw/output writes after cancellation/expiry reproduced; completion fenced and raw quota held. F8 QA deferred/unaccepted; cloud AC1–AC13 NOT RUN. NO-GO real staging canary. Report: ../M3_F9E_CANARY_AND_ISOLATION_REPORT.md. Next collect full check and finalize ledger, then independent Linux/F8/owner-cloud acceptance without waiving writer proof.
+
+
+## F9E-LOCAL-01 FINAL — 2026-11-02 — Codex
+
+**M3-F9E overall BLOCKED; local A/B/C DONE with developer verification.** Fresh full npm run check400/400 PASS, exit0, zero failures/skips/cancellations; boundaries/typecheck/Worker/Vite builds PASS. Initial full run399/400 had one stale invalid-hostname template assertion; corrected exact-approved-host assertion, focused issuer10/10 PASS, then full rerun400/400 PASS. UI27/27; Studio13/13; smoke/staging dry-run; offline prep11/11; focused processor18/18; late-writer2/2; pinned Windows Python20/20; F7 local transport/adversarial4/4; runbook2/2/Python syntax/diff checks PASS. Logs work/m3-f9e; report ../M3_F9E_CANARY_AND_ISOLATION_REPORT.md.
+
+Ready for owner configuration review: default-off operator aggregates, reusable controlled negative harness, exact approved staging authority pin, verified offline build context and continuation commands. Linux isolation/image digest/full SBOM/accepted adapter BLOCKED (no Docker/Podman/Linux); all-writer durable proof BLOCKED (quota held); independent F8 QA deferred/unaccepted; cloud AC1–AC13 NOT RUN. **NO-GO real staging canary.** No deployment/IAM/secrets/remote migration/billing/activation/egress/publishing/Cron/commit/push. Owner and earlier work preserved; branch/HEAD unchanged.
+
+Next: execute exact reviewed artifact on owner-provided Linux runtime and collect confinement/corpus/termination/SBOM/licenses; resolve durable all-writer barrier or retain quota; obtain independent F8; separately authorize real cloud acceptance. Do not replace accepted-decoder placeholder or release uncertain quota on developer tests.

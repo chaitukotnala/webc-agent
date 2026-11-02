@@ -1,10 +1,11 @@
 {
   "environment": "staging",
   "enabled": false,
+  "diagnosticsEnabled": false,
   "audience": "https://processor-placeholder.a.run.app",
   "callerSubject": "123456",
   "callerEmail": "processor@placeholder-project.iam.gserviceaccount.com",
-  "authorityOrigin": "https://authority.example.invalid",
+  "authorityOrigin": "https://processor-authority.webc-staging.aiwebc.in",
   "keyId": "staging-pending",
   "keyNotAfter": 1,
   "decoderVersion": "pillow-13.0.0-f6-1"

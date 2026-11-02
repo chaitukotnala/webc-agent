@@ -1,6 +1,7 @@
 import { localPrincipal } from '@aiwebc/security';
 import { MAX_UPLOAD_BYTES } from '@aiwebc/security';
 import type { MediaEnv } from './media-config.ts';
+import type {ProcessorAppEnv} from './processor-app-config.ts';
 import { authenticate, HttpError, type Identity } from '@aiwebc/identity';
 import type { D1Database } from '@cloudflare/workers-types';
 import { handleApiRequest } from './api.ts';
@@ -15,7 +16,7 @@ import { handleInstagramCallbackRedirect, handleInstagramProviderRequest, isInst
 import { createAuthenticatedHandler, createHandler } from './server.ts';
 import { stagingConfig, authorizeStaging, stagingHeaders, checkStagingIngress, type StagingEnv } from './staging.ts';
 
-export interface Env extends InstagramEnv, StagingEnv, MediaEnv, LocalStudioEnv, MediaDeliveryEnv, SchedulerEnv {
+export interface Env extends InstagramEnv, StagingEnv, MediaEnv, LocalStudioEnv, MediaDeliveryEnv, SchedulerEnv, ProcessorAppEnv {
   APP_ENV?: string;
   ALLOW_TEST_IDENTITY?: string;
   CLERK_JWT_KEY?: string;
@@ -104,6 +105,7 @@ function createSafeRequest(request: Request, body: Uint8Array, isBinary = false)
   const init: RequestInit = { method: request.method, headers };
   if (request.method !== 'GET' && request.method !== 'HEAD')
     init.body = (isBinary ? body : new TextDecoder().decode(body)) as BodyInit;
+  init.signal=request.signal;
   return new Request(request.url, init);
 }
 
@@ -179,7 +181,7 @@ async function handleRequest(request: Request, env: Env, verifier:TrustedJpegVer
       return routeError({ error: 'Method not allowed' }, 405);
     if (!apiRoute && request.method !== 'POST') return routeError({ error: 'POST required' }, 405);
     const isBinaryMediaUpload = apiRoute && request.method === 'POST' &&
-      /\/api\/organizations\/[^/]+\/media\/upload(?:\/|$)/.test(url.pathname);
+      /\/api\/organizations\/[^/]+\/media\/(?:processing\/)?upload(?:\/|$)/.test(url.pathname);
 
     if (isBinaryMediaUpload) {
       if (!['image/jpeg','video/mp4'].includes(request.headers.get('content-type')?.split(';')[0]?.trim() ?? '')) {

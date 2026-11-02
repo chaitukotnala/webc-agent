@@ -49,3 +49,8 @@ node --experimental-strip-types --test tools/jpeg-processor/broker-transport.tes
 ```
 
 The byte protocol is a four-byte network-order receipt length, bounded JSON receipt, then bounded JPEG bytes. decoder.py checks the pinned runtime, runs normalization and fresh-process verification, and reports only sanitized failures. The Windows test bridge intentionally has no inherited processor credentials, but it is not a security sandbox. Cloud Run hosting must not assume Docker CLI flags are available; IAM-protected broker hosting and a separately accepted decoder sandbox remain deployment gates.
+
+
+## F9E offline artifact and isolation continuation
+
+`prepare_artifact.py` verifies the cached Linux wheel hash and creates a new, exclusive decoder-only build context plus source/license hashes. It does not build or fetch. See `docs/M3_F9E_CANARY_AND_ISOLATION_REPORT.md` for exact commands and the BLOCKED ledger. The runner accepts a full local `sha256:` image configuration ID or repository manifest digest; tags remain forbidden and pulling remains disabled. Preserve both IDs separately in acceptance records. `artifact_inventory.py` collects exact package versions and wheel-license hashes inside the confined artifact; it explicitly does not claim a complete SBOM. Base OS and bundled-library licenses, full SPDX/CycloneDX inventory and independent review remain gates.

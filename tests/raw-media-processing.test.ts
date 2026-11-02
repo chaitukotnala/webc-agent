@@ -107,3 +107,35 @@ test('F6 additive migration preserves populated users, memberships and media wit
   assert.equal((await c.db.prepare('PRAGMA foreign_key_check').all()).results.length,0);
  }finally{await c.mf.dispose();}
 });
+
+
+test('F9E delayed raw write survives cancel/expiry/tombstone; no quota release or false completion without all-writer proof',async()=>{
+ const c=await fixture();try{
+  const flow=new RawMediaProcessing(c.db,c.owner,c.storage,await candidate(),()=>true,c.clock);
+  const intent=await c.store.createIntent(c.org),bytes=new Uint8Array(await readFile('tests/fixtures/jpeg/baseline.jpg'));
+  c.storage.mode='delayed';await assert.rejects(flow.upload(c.org,intent.id,bytes,'image/jpeg'));
+  const row=await c.db.prepare('SELECT id,source_key FROM media_processing_jobs WHERE raw_intent=?').bind(intent.id).first<{id:string;source_key:string}>();assert.ok(row);
+  await flow.cancel(c.org,row.id);c.advance(901000);
+  const cancelled=await flow.diagnostics(c.org,row.id);assert.equal(cancelled.rawQuotaHeld,true);assert.equal(cancelled.recovery.quiescenceProven,false);
+  await flow.discard(c.org,row.id);assert.equal(await c.storage.stat(row.source_key),null);
+  await c.storage.deliverLate();assert.ok(await c.storage.stat(row.source_key),'Tombstone does not stop an already-dispatched storage write');
+  assert.deepEqual(await flow.releaseDiscardedQuota(c.org,row.id),{released:false,quotaHeld:true});
+  assert.deepEqual(await flow.releaseDiscardedQuota(c.org,row.id,{confirm:async()=>false}),{released:false,quotaHeld:true});
+  assert.ok(await c.storage.stat(row.source_key),'Missing proof does not automatically delete late source');
+  await assert.rejects(flow.process(c.org,row.id));await flow.reconcileRaw(c.org,row.id);
+  const state=await flow.diagnostics(c.org,row.id);assert.equal(state.state,'deleted');assert.equal(state.publishEligible,false);assert.equal(state.rawQuotaHeld,true);
+  assert.equal(await c.db.prepare('SELECT COUNT(*) AS n FROM media_processing_evidence').first('n'),0);
+ }finally{await c.mf.dispose();}
+});
+test('F9E delayed output after expired lease and cancellation is fenced from evidence; source and raw quota stay held',async()=>{
+ const c=await setup();try{
+  c.storage.mode='delayed';await assert.rejects(c.flow.process(c.org,c.job.id));assert.ok(c.storage.saved);
+  c.advance(901000);await c.flow.cancel(c.org,c.job.id);await c.storage.deliverLate();
+  assert.ok(await c.storage.stat(c.storage.saved.object.key));
+  const source=await c.db.prepare('SELECT source_key FROM media_processing_jobs WHERE id=?').bind(c.job.id).first<string>('source_key');assert.ok(source);
+  assert.ok(await c.storage.stat(source),'Cancellation never automatically deletes original raw bytes');
+  await assert.rejects(c.flow.process(c.org,c.job.id));
+  const state=await c.flow.diagnostics(c.org,c.job.id);assert.equal(state.rawQuotaHeld,true);assert.equal(state.recovery.quotaReleaseBlocked,true);assert.equal(state.publishEligible,false);
+  assert.equal(await c.db.prepare('SELECT COUNT(*) AS n FROM media_processing_evidence').first('n'),0);
+ }finally{await c.mf.dispose();}
+});

@@ -19,7 +19,7 @@ interface Job {
  state:string;policy:string;processor_version:string;attempts:number;lease:string|null;lease_until:number;
  output_asset:string|null;output_key:string|null;output_hash:string|null;created_at:number;
 }
-/** Server composition only. No HTTP route, environment toggle or client-selected normalizer.
+/** Server composition only. No client-selected normalizer.
  * Raw storage shares the existing quota/intent and immutable storage boundary, never media_assets.
  * Completion is candidate evidence, not an accepted publishing attestation.
  */
@@ -116,7 +116,8 @@ export class RawMediaProcessing {
    ]);
    if(!result[0]?.meta.changes)throw new HttpError(409,'Processing claim unavailable');
  }
- async process(org:string,id:string){
+ async process(org:string,id:string,signal?:AbortSignal){
+   if(signal?.aborted)throw new HttpError(409,'Processing cancelled');
    let j=await this.job(org,id);
    if(j.state==='complete')return this.completed(org,j);
    if(j.state==='deleted'||j.state==='raw_pending'||j.attempts>=3||j.lease_until>this.now())throw new HttpError(409,'Processing unavailable');
@@ -130,6 +131,7 @@ export class RawMediaProcessing {
      if(j.policy!==JPEG_PROCESSING_POLICY||j.processor_version!==this.normalizer.version)throw new Error();
      const source=await this.storage.readVerified(this.object(j));if(!source)throw new Error();
      const candidate=await this.normalizer.normalize(source,{tenant:await computeMediaHash(new TextEncoder().encode(org)),job:id,lease});
+     if(signal?.aborted)throw new Error();
      if(candidate.sourceHash!==j.source_hash||candidate.outputHash!==await computeMediaHash(candidate.bytes)||
        candidate.policy!==j.policy||candidate.providerVersion!==j.processor_version||candidate.publishEligible!==false||candidate.assurance!=='unaccepted')throw new Error();
      await this.transition(org,id,'processing','received',lease);
@@ -137,8 +139,10 @@ export class RawMediaProcessing {
      if(shape.width!==candidate.width||shape.height!==candidate.height)throw new Error();
      await this.transition(org,id,'received','verified',lease);
      await this.authorize(org);
+     if(signal?.aborted)throw new Error();
      // Existing journal makes repeated finalization use the same output asset/object.
      const asset=await this.media().finalizeUpload(org,j.output_intent,'normalized.jpg',candidate.bytes);
+     if(signal?.aborted)throw new Error();
      if(asset.sha256_hash!==candidate.outputHash||asset.storage_key===j.source_key)throw new Error();
      const result=await this.db.batch([this.sql(`UPDATE media_processing_jobs SET state='complete',output_asset=?,output_key=?,output_hash=?,width=?,height=?,
        lease=NULL,lease_until=0,updated_at=? WHERE organization_id=? AND id=? AND state='verified' AND lease=? AND lease_until>? AND ${this.gate}`,
@@ -183,11 +187,22 @@ export class RawMediaProcessing {
  }
 
  /** Owner diagnostics expose state, not private keys, raw object paths or credentials. */
+ async cancel(org:string,id:string){
+  await this.job(org,id);
+  await this.sql(`UPDATE media_processing_jobs SET state='failed',attempts=3,lease=NULL,lease_until=0,updated_at=?
+   WHERE organization_id=? AND id=? AND state NOT IN ('complete','deleted') AND ${this.gate}`,
+   [this.now(),org,id,org,this.identity.subject]).run();
+  return this.diagnostics(org,id);
+ }
  async diagnostics(org:string,id:string){
   const j=await this.job(org,id);
   const reservation=await this.sql('SELECT state FROM media_quota_reservations WHERE organization_id=? AND intent_id=?',
    [org,j.raw_intent]).first<{state:string}>();
+  const output=await this.sql('SELECT state FROM media_object_operations WHERE organization_id=? AND intent_id=?',
+   [org,j.output_intent]).first<{state:string}>();
   return {jobId:j.id,state:j.state,attempts:j.attempts,leaseActive:j.lease_until>this.now(),
+   writers:{raw:j.state==='raw_pending'?'possibly_in_flight':'not_proven_quiescent',output:output?.state??'not_started'},
+   recovery:{quiescenceProven:false,quotaReleaseBlocked:true,action:'Retain raw quota; reconcile and obtain an all-writer barrier.'},
    rawQuotaHeld:reservation?.state==='held',publishEligible:false as const};
  }
  /** Reconcile a lost raw-write acknowledgement without writing again or inventing proof. */
