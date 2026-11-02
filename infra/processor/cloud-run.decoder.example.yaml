@@ -1,0 +1,61 @@
+# INERT OWNER TEMPLATE. Public config in the image is enabled=false/isolationAccepted=false.
+# No deployment/IAM/network change is authorized. Fill exact reviewed digests and DC1-DC13 evidence first.
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: webc-decoder-staging
+  labels:
+    cloud.googleapis.com/location: asia-south1
+  annotations:
+    run.googleapis.com/minScale: '0'
+    run.googleapis.com/maxScale: '1'
+    run.googleapis.com/ingress: internal
+    run.googleapis.com/invoker-iam-disabled: 'false'
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: '0'
+        autoscaling.knative.dev/maxScale: '1'
+        run.googleapis.com/execution-environment: gen2
+        run.googleapis.com/cpu-throttling: 'true'
+        run.googleapis.com/startup-cpu-boost: 'false'
+        run.googleapis.com/vpc-access-egress: all-traffic
+        run.googleapis.com/network-interfaces: '[{"network":"REQUIRED_STAGING_NETWORK","subnetwork":"REQUIRED_STAGING_SUBNET","tags":"webc-decoder-deny-egress"}]'
+    spec:
+      serviceAccountName: REQUIRED_ROLELESS_DECODER_SERVICE_ACCOUNT
+      containerConcurrency: 1
+      timeoutSeconds: 8
+      containers:
+        - image: REQUIRED_REVIEWED_DECODER_IMAGE_DIGEST
+          ports:
+            - containerPort: 8080
+          env:
+            # Public verifier/config values only; never put a private key or credential here.
+            # The placeholder is valid but disabled. Replace only after approved acceptance gates.
+            - name: DECODER_PUBLIC_CONFIG
+              value: >-
+                {"environment":"staging","enabled":false,"isolationAccepted":false,"audience":"https://decoder-required.a.run.app","callerSubject":"0","callerEmail":"required@required-project.iam.gserviceaccount.com","artifactDigest":"sha256:0000000000000000000000000000000000000000000000000000000000000000","publicKeys":{"keys":[]},"publicKeysNotAfter":1}
+            - name: DECODER_ARTIFACT_DIGEST
+              value: REQUIRED_SAME_REVIEWED_IMAGE_DIGEST
+          resources:
+            limits:
+              cpu: '1'
+              memory: 512Mi
+          startupProbe:
+            tcpSocket:
+              port: 8080
+          volumeMounts:
+            - name: config
+              mountPath: /var/run/decoder
+            - name: scratch
+              mountPath: /tmp
+      volumes:
+        - name: scratch
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Mi
+# TCP probe is liveness only. Authenticated /readyz also requires nonexpired public JWKS,
+# native health/bounded scratch, enabled=true AND isolationAccepted=true; defaults never satisfy this.
+# No secrets/storage/database mounts. Runtime SA gets no application/project/resource roles.
+# VPC deny cannot be presumed to block platform DNS/metadata: probe these; retain NO-GO if not enforceable.

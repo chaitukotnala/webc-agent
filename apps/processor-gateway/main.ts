@@ -1,3 +1,4 @@
+import {loadDecoderAdapter} from './decoder-loader.ts';
 import {readFile} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import {validateGatewayConfig} from './config.ts';
@@ -19,8 +20,7 @@ async function start(){
  // There is deliberately NO same-process/native decoder fallback.
  // This fixed reviewed module must implement an independently accepted sandbox transport.
  const modulePath='./accepted-decoder.mjs';
- let adapter:{decoder:IsolatedJpegDecoder;ready:()=>Promise<boolean>}|undefined;
- try{adapter=await import(modulePath);}catch{adapter=undefined;}
+ const adapter=await loadDecoderAdapter(config.decoder,()=>import(modulePath));
  const decoder:IsolatedJpegDecoder={async decode(bytes,signal){
   if(!adapter||!await adapter.ready()||!enabled())throw Error('Decoder unavailable');
   return adapter.decoder.decode(bytes,signal);

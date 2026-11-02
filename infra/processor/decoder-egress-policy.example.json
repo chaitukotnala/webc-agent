@@ -1,0 +1,20 @@
+{
+  "name": "webc-decoder-deny-egress",
+  "description": "Preparation only: review and test full DNS/metadata/IPv4/IPv6 coverage before isolationAccepted. Disabled rule is not protection.",
+  "network": "REQUIRED_STAGING_NETWORK",
+  "direction": "EGRESS",
+  "priority": 100,
+  "disabled": true,
+  "destinationRanges": [
+    "0.0.0.0/0",
+    "::/0"
+  ],
+  "targetTags": [
+    "webc-decoder-deny-egress"
+  ],
+  "denied": [
+    {
+      "IPProtocol": "all"
+    }
+  ]
+}

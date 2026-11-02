@@ -1,0 +1,17 @@
+# F10: fixed existing runtime versions, no npm/pip resolution or image uploads.
+FROM node:24.22.0-bookworm-slim@sha256:a8efdaa8f2458a83ad61c9b8e957c94c2312a9e60604d5b9b093cf89ad9f5984 AS node
+FROM python:3.12.14-slim-bookworm@sha256:392307d22300de8b5986851a12d9176dfc0fc073e65bf6523ebd7dcbeb23564e
+WORKDIR /opt/decoder
+COPY wheelhouse/ /wheels/
+COPY requirements.lock /wheels/requirements.lock
+RUN python -m pip install --no-index --find-links=/wheels --require-hashes -r /wheels/requirements.lock
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/lib/x86_64-linux-gnu/libstdc++.so.6 /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+COPY --from=node /lib/x86_64-linux-gnu/libgcc_s.so.1 /lib/x86_64-linux-gnu/libgcc_s.so.1
+COPY processor.py runtime.py worker.py decoder.py health.py decoder-service.mjs NOTICE.txt ./
+COPY decoder-config.json /var/run/decoder/config.json
+RUN node --version && python -B health.py
+USER 65532:65532
+ENV PYTHONDONTWRITEBYTECODE=1 NODE_ENV=production UV_THREADPOOL_SIZE=1
+EXPOSE 8080
+ENTRYPOINT ["node","--v8-pool-size=1","--max-old-space-size=64","decoder-service.mjs"]

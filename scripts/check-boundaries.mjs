@@ -71,3 +71,15 @@ function checkNoCanaryImport(path) {
 checkNoCanaryImport('apps');checkNoCanaryImport('packages');
 assert.equal(staging.vars.PROCESSOR_AUTHORITY_ORIGIN,'https://processor-authority.webc-staging.aiwebc.in');
 assert.equal(json('infra/processor/gateway-config.example.json').diagnosticsEnabled,false);
+
+const decoder=json('infra/processor/decoder-config.example.json');
+assert.equal(decoder.enabled,false);assert.equal(decoder.isolationAccepted,false);assert.deepEqual(decoder.publicKeys.keys,[]);
+const gateway=json('infra/processor/gateway-config.example.json');
+assert.equal(gateway.enabled,false);assert.equal(gateway.decoder.enabled,false);assert.equal(gateway.decoder.isolationAccepted,false);
+assert.equal(json('infra/processor/decoder-egress-policy.example.json').disabled,true);
+const decoderTemplate=readFileSync('infra/processor/cloud-run.decoder.example.yaml','utf8');
+assert.ok(!/secretName:|allUsers|allAuthenticatedUsers/.test(decoderTemplate));
+assert.ok(decoderTemplate.includes('run.googleapis.com/ingress: internal'));
+const publicConfig=decoderTemplate.match(/^\s+value: >-\s*\r?\n\s+(\{[^\r\n]+\})\s*$/m);
+assert.ok(publicConfig,'Decoder template must provide an explicit public runtime config');
+assert.deepEqual(JSON.parse(publicConfig[1]),decoder);

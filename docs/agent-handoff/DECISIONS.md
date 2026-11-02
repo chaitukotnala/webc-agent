@@ -1314,13 +1314,13 @@ Decision (proposed): a dedicated Cloudflare Worker with no routes, reachable onl
 
 Consequences: corrections needed before deployment â€” Cloud Run template ingress `internal` â†’ `all`; narrower OpenID-token role instead of `workloadIdentityUser`; authority Worker staging route; canary check of Cloud Run ID-token signature redaction affecting gateway re-verification. Shared grant HMAC key remains a staging residual risk. Issuer implementation and AC1â€“AC13 acceptance remain blocked on approval. Sources and full analysis: [M3_F9A_IDENTITY_ARCHITECTURE_DECISION.md](../M3_F9A_IDENTITY_ARCHITECTURE_DECISION.md).
 
-## D059 — F9B local identity federation and key separation (2026-11-02)
+## D059 ï¿½ F9B local identity federation and key separation (2026-11-02)
 
-Checkpoint F9B-LOCAL-02. Owner M3-F9B assignment authorizes local implementation of the D058 design and F1–F6 remediation; D058 itself remains subject to owner approval and nothing is deployed.
+Checkpoint F9B-LOCAL-02. Owner M3-F9B assignment authorizes local implementation of the D058 design and F1ï¿½F6 remediation; D058 itself remains subject to owner approval and nothing is deployed.
 
 Decisions: the issuer is a route-less Worker whose entry exports only `default` (workerd rejects other named exports). It accepts only a purpose-tagged, body-less internal POST and signs fixed ES256 claims with a 300-second lifetime from at most two configured private keys selected by an active kid. Owner tooling refuses private-key output inside the repository and emits public-only JWKS (=8 keys) for `--jwk-json-path`. The client sanity-checks claims; Google STS remains the signature verifier. Separate grant and channel HMAC keys: the main Worker and authority hold both; the Cloud Run gateway holds only the channel key, so a gateway compromise cannot forge grants. The authority serves one exact non-production HTTPS staging origin. The gateway counts `SIGNATURE_REMOVED_BY_GOOGLE` as diagnostic evidence but never trusts unsigned claims; the R3 fallback stays an owner decision after canary. Cloud Run template ingress is `all` with IAM required; impersonation uses `roles/iam.serviceAccountOpenIdTokenCreator`.
 
-Consequences: F9A-compatible defaults preserved; main staging Worker wiring deliberately deferred. Evidence: focused 14/14, `npm run check` 391/391, UI 26/26, Studio 13/13, smoke/staging/preflight/diff PASS. Cloud acceptance AC1–AC13, F7 Linux isolation and independent F8 QA remain blockers; no egress, publishing or M4. Source: ../M3_F9B_STAGING_IDENTITY_RUNBOOK.md.
+Consequences: F9A-compatible defaults preserved; main staging Worker wiring deliberately deferred. Evidence: focused 14/14, `npm run check` 391/391, UI 26/26, Studio 13/13, smoke/staging/preflight/diff PASS. Cloud acceptance AC1ï¿½AC13, F7 Linux isolation and independent F8 QA remain blockers; no egress, publishing or M4. Source: ../M3_F9B_STAGING_IDENTITY_RUNBOOK.md.
 
 
 ## D060 â€” F9C explicit staging application composition; retained quota without writer proof (2026-11-02)
@@ -1357,3 +1357,31 @@ Late raw/output arrivals show cancellation/lease expiry cannot prove writer term
 
 
 D062 final verification: full check rerun400/400 PASS (initial stale-host assertion399/400 recorded and corrected; focused issuer10/10). UI27/27, Studio13/13, focused18/18 plus quiescence2/2, Python20/20, F7 local4/4, prep11/11, smoke/staging/syntax/diff PASS. Local diagnostics/probes/hostname ready for configuration review; F9E overall BLOCKED by Linux and all-writer proof, plus independent F8 and real cloud acceptance. No remote/Git actions. Full ledger: ../M3_F9E_CANARY_AND_ISOLATION_REPORT.md.
+
+
+## D063 - F9F exact Linux evidence and retained recovery/hosting gates (2026-11-02)
+
+F9F-LOCAL-01. Owner F9F authorizes local pinned Docker build/execution only. Reuse unchanged F9E context/pins; local base alias reconciles cached digest without pull. Record separate OCI index/platform manifest/config/archive identities; verify every saved blob. Installed Scout local-source SPDX and confined notices are evidence, not independent license/security acceptance. Reference Linux confinement and acknowledged parent/child timeout/cancel pass on the tested exact image.
+
+Supersede only F9E runtime-unavailable blocker: local Linux evidence now exists. Do not infer Cloud Run confinement or supply accepted-decoder.mjs from Docker Desktop success. Deployment-specific transport/isolation still needs reviewed hosting acceptance. No native/in-process fallback.
+
+Actual Miniflare R2 put can finish after adapter timeout/cancel and service restart; D1 fences completion/evidence but cannot cancel storage. Missing durable all-writer proof retains quota. No schema/runtime redesign, automatic original deletion or quota release. GO independent F8 review of local artifact; NO-GO staging activation pending recovery/hosting, F8/license and cloud acceptance. No cloud/IAM/secrets/migrations/activation/publishing/Cron/Git actions. Report ../M3_F9F_LINUX_AND_RECOVERY_ACCEPTANCE_REPORT.md.
+
+
+D063 final: npm check401/401, UI27/27, Studio13/13, focused18/18, F7 local5/5, offline prep11/11, smoke/staging/syntax/diff PASS. Exact Linux17/17 groups/reference13, zero survivors,15 verified OCI blobs, SPDX217 records/107 notices. Ready for independent local F8 review; all-writer proof/hosting adapter BLOCKED; F8/license/CVE/cloud acceptance pending. NO-GO staging activation. No remote/Git action. Full ledger in F9F report.
+
+
+## D064 - F10 conditional architecture approval and local implementation plan (2026-11-02)
+
+Owner F10 assignment conditionally approves local implementation of separate IAM-protected decoder service from F8 proposal; proposal historical PROPOSED status is superseded only for this local scope, not deployed acceptance. Reuse existing broker consume/recheck and JPEG engine; remote-only adapter uses gateway metadata identity and exact decoder audience. Offline reviewed public JWKS snapshot keeps decoder auth from requiring internet. Child parser receives bytes and credential-free stdio only; process group termination and bounded scratch/output/deadline. Default-off isolation acceptance and feature config fail closed. Cloud Run writable root/network/PID differences remain DC1-DC13 acceptance blockers, never inferred from Docker. No architecture/hosting acceptance, quota-release proof or independent F8 acceptance granted.
+
+
+## D065 - F10 final local evidence and incomplete supply-chain/cloud acceptance (2026-11-02)
+
+Status: Local implementation conditionally verified; release and activation remain BLOCKED. Context: F10 local gateway/decoder integration, interrupted build/test evidence, and the requirement to disposition SBOM/license/CVE findings without new credentials or unauthorized downloads.
+
+Decision: retain final local images and SPDX as candidate evidence, not Cloud Run acceptance. Keep scanner `NOASSERTION` values unchanged. Add upstream libXau 1.0.9 COPYING text to the decoder image notice because the pinned Pillow wheel contains a libXau shared object; record exact wheel-binary provenance/version as unresolved. Do not treat cached `npm audit --offline` zero advisories as an image CVE scan. Docker Scout CVE scan requires authentication; do not authenticate or download a new database without owner authorization. The decoder template passes only an inert public configuration inline and exposes no secret binding.
+
+Evidence: gateway and decoder local image IDs, SPDX, package counts, test commands, failures and limitations are recorded in [M3_F10_ISOLATED_CLOUD_RUN_DECODER_REPORT.md](../M3_F10_ISOLATED_CLOUD_RUN_DECODER_REPORT.md). Focused22/22, local decoder container12/12, gateway container2/2, full repository411/411 PASS; `npm audit --offline` exit0 with zero cached advisories. Decoder SBOM218 records/40 NOASSERTION; gateway302/30. Cloud Run DC1-DC13/AC1-AC13, fresh image CVE scans, remaining license review, F8 acceptance and durable writer-barrier evidence remain outstanding.
+
+Consequences: conditional local implementation GO only; Cloud Run staging, trusted processing, media egress and live publishing remain NO-GO. No deployment, IAM mutation, secret operation, remote migration, activation, provider request or Git remote operation is authorized by this decision. Official notice source: https://gitlab.freedesktop.org/xorg/lib/libxau/-/raw/libXau-1.0.9/COPYING.

@@ -54,3 +54,10 @@ The byte protocol is a four-byte network-order receipt length, bounded JSON rece
 ## F9E offline artifact and isolation continuation
 
 `prepare_artifact.py` verifies the cached Linux wheel hash and creates a new, exclusive decoder-only build context plus source/license hashes. It does not build or fetch. See `docs/M3_F9E_CANARY_AND_ISOLATION_REPORT.md` for exact commands and the BLOCKED ledger. The runner accepts a full local `sha256:` image configuration ID or repository manifest digest; tags remain forbidden and pulling remains disabled. Preserve both IDs separately in acceptance records. `artifact_inventory.py` collects exact package versions and wheel-license hashes inside the confined artifact; it explicitly does not claim a complete SBOM. Base OS and bundled-library licenses, full SPDX/CycloneDX inventory and independent review remain gates.
+
+
+## F9F executed Linux evidence
+
+The pinned decoder-only image has now been built and exercised locally on Docker Desktop Linux/amd64. See `docs/M3_F9F_LINUX_AND_RECOVERY_ACCEPTANCE_REPORT.md` for the immutable OCI identities, exact evidence hashes and review gates. `linux_acceptance.py IMMUTABLE_IMAGE NEW_EVIDENCE_JSON` runs the existing F7/F9E suite, real positive/adversarial JPEG corpus, acknowledged child timeout, explicit parent/child cancellation and mount/syscall checks without pulls or mounts. `collect_artifact_licenses.py IMMUTABLE_IMAGE NEW_JSON` collects installed notices under the same profile. New output paths are exclusive.
+
+Local confinement evidence does not supply a Cloud Run decoder adapter or prove raw/output R2 writer quiescence. Gateway accepted-decoder remains absent and all processing defaults stay disabled. Independent F8/license/cloud acceptance is still required; raw quota remains held without durable all-writer proof.

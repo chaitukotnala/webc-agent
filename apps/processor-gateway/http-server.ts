@@ -3,7 +3,7 @@ import type {AddressInfo} from 'node:net';
 import type {createProcessorGateway} from './gateway.ts';
 type Gateway=ReturnType<typeof createProcessorGateway>;
 /** No listener starts on import. Production composition must explicitly supply all capabilities. */
-export function processorHttpServer(gateway:Gateway){
+export function processorHttpServer(gateway:Pick<Gateway,'fetch'|'stop'>){
  const server=createServer({maxHeaderSize:8192,requestTimeout:10000,headersTimeout:5000},async(req,res)=>{
   const controller=new AbortController();
   const timer=setTimeout(()=>{controller.abort();req.destroy();},10000);

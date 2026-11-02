@@ -8,5 +8,13 @@
   "authorityOrigin": "https://processor-authority.webc-staging.aiwebc.in",
   "keyId": "staging-pending",
   "keyNotAfter": 1,
-  "decoderVersion": "pillow-13.0.0-f6-1"
+  "decoderVersion": "pillow-13.0.0-f6-1",
+  "decoder": {
+    "enabled": false,
+    "isolationAccepted": false,
+    "serviceOrigin": "https://decoder-required.a.run.app",
+    "runtimeSubject": "0",
+    "runtimeEmail": "required@required-project.iam.gserviceaccount.com",
+    "artifactDigest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  }
 }

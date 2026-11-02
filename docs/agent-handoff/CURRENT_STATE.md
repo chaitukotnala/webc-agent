@@ -862,3 +862,39 @@ Linux BLOCKED (Docker/Podman absent; WSL not installed), accepted image digest/f
 Ready for owner configuration review: default-off operator aggregates, reusable controlled negative harness, exact approved staging authority pin, verified offline build context and continuation commands. Linux isolation/image digest/full SBOM/accepted adapter BLOCKED (no Docker/Podman/Linux); all-writer durable proof BLOCKED (quota held); independent F8 QA deferred/unaccepted; cloud AC1–AC13 NOT RUN. **NO-GO real staging canary.** No deployment/IAM/secrets/remote migration/billing/activation/egress/publishing/Cron/commit/push. Owner and earlier work preserved; branch/HEAD unchanged.
 
 Next: execute exact reviewed artifact on owner-provided Linux runtime and collect confinement/corpus/termination/SBOM/licenses; resolve durable all-writer barrier or retain quota; obtain independent F8; separately authorize real cloud acceptance. Do not replace accepted-decoder placeholder or release uncertain quota on developer tests.
+
+
+## F9F-LOCAL-01 - 2026-11-02 - Codex - IN_PROGRESS verification
+
+Actual pinned offline Docker Linux build/probes PASS. OCI index6400c16af1ac290fbd99c21e81c6d20fea33ace336fe15a7a8732be289b20e8d; Linux manifest a2f987fbc1fb85b0b5ba234f7ffe6daba4a43728d9ab971a499eb9d42326149b. All15 saved OCI blobs verified; Linux17/17 groups (reference13 included) PASS, observed child timeout/cancel and zero surviving containers. SPDX2.3/217 package records,107 notice files collected;40 missing/NOASSERTION declared licenses need independent review. Actual local R2 delayed-put test proves quota must remain held; durable all-writer barrier BLOCKED. Deployment-specific decoder adapter remains absent/BLOCKED. GO independent F8 review of local artifact; NO-GO staging activation. Full npm check running; focused recovery18/18, F7 local5/5, UI27/27/Studio13/13/smoke/staging dry-run PASS. No remote/Git actions; owner files preserved. Report ../M3_F9F_LINUX_AND_RECOVERY_ACCEPTANCE_REPORT.md.
+
+
+## F9F-LOCAL-01 FINAL - 2026-11-02 - Codex
+
+Local Linux evidence DONE; overall recovery/hosting acceptance BLOCKED. Fresh npm check401/401 PASS, exit0, zero failures/skips/cancellations, boundaries/typecheck/Worker/Vite builds PASS. UI27/27; Studio13/13; smoke/staging dry-run; recovery-focused18/18; F7 local broker/transport/adversarial5/5; offline prep11/11; runbook/Python syntax/diff PASS. Linux17/17 groups including reference13 PASS, actual JPEG corpus, acknowledged live-child timeout/explicit parent-child cancellation, zero survivors.
+
+OCI index6400c16af1ac290fbd99c21e81c6d20fea33ace336fe15a7a8732be289b20e8d; Linux manifest a2f987fbc1fb85b0b5ba234f7ffe6daba4a43728d9ab971a499eb9d42326149b; config5b74362b4b640add3ba85a9a470a2e654651c75ecdbd9a422d24f9868856deac. All15 saved OCI blobs verified. SPDX2.3/217 records,107 notice files;40 unspecified declared licenses and independent native/CVE/license review pending. Evidence manifest work/m3-f9f/evidence-manifest.json.
+
+GO independent F8 review of exact local artifact; NO-GO staging activation. All-writer proof BLOCKED (actual R2 delayed put after timeout/cancel/restart demonstrated; quota held, no automatic original deletion). Hosting-specific isolated decoder adapter remains absent/BLOCKED. F8 and real cloud AC1-AC13 NOT ACCEPTED/NOT RUN. Supersedes only the prior unavailable-Linux-runtime blocker. No cloud deployment/IAM/secrets/migrations/activation/egress/publishing/Cron/commit/push/M4. Owner files/private config/secrets preserved; branch/HEAD unchanged from baseline.
+
+Report ../M3_F9F_LINUX_AND_RECOVERY_ACCEPTANCE_REPORT.md has complete changed-file inventory, image identities, evidence hashes, exact counts and owner prerequisites. Next independent artifact/SBOM review; owner/Astra resolves hosting and durable writer-proof decision; separately authorize real cloud configuration/acceptance after gates. Broader completion target remains BLOCKED.
+
+
+## F10-LOCAL-02 FINAL — 2026-11-02 — Codex — local verification complete; release BLOCKED
+
+Branch `m3-ai-content-studio`, HEAD `1d094bdb2570a800271b778273566f88b8fcb31c`. F10 files were present and uncommitted; final report was missing. Owner conditional architecture approval D064 covers local implementation only. Preserved pre-existing `.gitignore`, `.vscode/settings.json`, F8/F9F work and private configuration.
+
+Verified: separate remote-only decoder adapter/service; fixed Google caller checks; bounded bytes/deadline/response and process-group termination; unaccepted/nonpublishable output; disabled defaults; decoder has no key/storage bindings. Corrected the template to keep a valid inline disabled public config rather than any secret binding; boundary check still rejects secret bindings and now asserts equality with the disabled sample. Added the upstream libXau 1.0.9 COPYING notice to the local decoder image; binary provenance remains pending.
+
+Checks actually run:
+- `node --experimental-strip-types --test --test-concurrency=2 tests/processor-app.test.ts tests/processor-authority.test.ts tests/processor-decoder.test.ts tests/processor-gateway.test.ts`: 22/22 PASS.
+- `node scripts/processor-decoder-container-test.mjs`: 12/12 PASS on local Docker/Linux only.
+- `node scripts/processor-gateway-container-test.mjs`: 2/2 PASS on local Docker/Linux only.
+- `npm run check`: final run exit0, 411/411 tests, 0 failures/cancellations/skips; boundaries, typecheck, Worker/web build PASS. First attempt exit1 on boundary rule after an initial secretName template edit; removed that binding, retained the boundary assertion, and reran successfully.
+- `npm run check:boundaries`: exit0 after adding explicit disabled-public-config equality assertion.
+- `npm audit --offline --json`: exit0, 0 cached npm advisories; freshness unknown and does not cover image OS/Python/native packages.
+- Docker Scout local SPDX generated for exact final images: decoder218 records/40 NOASSERTION; gateway302 records/30 NOASSERTION. No CVE scan: Docker Scout required login; no credentials or scanner/database downloads used. 107 installed license notices collected; libXau notice hash and image inclusion verified.
+- Local gateway image ID `sha256:1c142a9491ea9bd0fb4a0ef6c3678603fe1518ea6ca71db52af4842666c9e600`; decoder image ID `sha256:c36ab723db481a3cb783acdc75707ad5c35a72725b97b6c425ad4980b605ba2d`; both Linux/amd64, user65532. Exact build/config digests and evidence are in the F10 report and ignored work/m3-f10/.
+- `git diff --check`: final exit0 after report/handoff edits.
+
+Report: [M3_F10_ISOLATED_CLOUD_RUN_DECODER_REPORT.md](../M3_F10_ISOLATED_CLOUD_RUN_DECODER_REPORT.md). Local implementation recommendation CONDITIONAL GO only. Cloud Run canary, trusted processing, egress and publishing NO-GO. Remaining gates: current-database CVE scans with owner-authorized access, unresolved SPDX component attribution and libXau binary provenance, independent F8 review, Cloud Run DC1-DC13/AC1-AC13, and durable all-writer proof. No deployment, IAM or secret changes, migrations, activation, real provider calls, commit, or push.
