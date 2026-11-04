@@ -64,3 +64,18 @@ test('F7 cloud bounds response streams and sanitizes issuer/provider failures',a
  const large=new CloudRunProcessorTransport(config,async()=>'subject',async()=>new Response('x'.repeat(32769)));
  await assert.rejects(large.fetch(input,init as never));
 });
+
+
+test('FINAL non-media probe reuses WIF/IAM, sends only GET readyz and returns no tokens',async()=>{
+ for(const status of [204,401,403,503]){
+  const calls:{url:string;init:RequestInit}[]=[];
+  const client=new CloudRunProcessorTransport(config,async()=>'synthetic-subject',async(url,init)=>{
+   calls.push({url,init});if(calls.length===1)return Response.json(sts);if(calls.length===2)return Response.json({token:jwt()});
+   assert.equal(url,config.serviceOrigin+'/readyz');assert.equal(init.method,'GET');assert.equal(init.body,undefined);
+   assert.equal(new Headers(init.headers).get('authorization'),'Bearer '+jwt());return new Response(null,{status});
+  },()=>now);
+  assert.deepEqual(await client.probe(),{status});assert.equal(calls.length,3);
+ }
+ const c=harness({claims:{aud:'wrong'}});await assert.rejects(c.client.probe());assert.equal(c.calls.length,2);
+ const aborted=new AbortController();aborted.abort();const d=harness();await assert.rejects(d.client.probe(aborted.signal));assert.equal(d.calls.length,0);
+});

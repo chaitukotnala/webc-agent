@@ -21,7 +21,7 @@ spec:
         run.googleapis.com/cpu-throttling: 'true'
         run.googleapis.com/startup-cpu-boost: 'false'
         run.googleapis.com/vpc-access-egress: all-traffic
-        run.googleapis.com/network-interfaces: '[{"network":"REQUIRED_STAGING_NETWORK","subnetwork":"REQUIRED_STAGING_SUBNET","tags":"webc-decoder-deny-egress"}]'
+        run.googleapis.com/network-interfaces: '[{"network":"REQUIRED_STAGING_NETWORK","subnetwork":"REQUIRED_STAGING_SUBNET","tags":["webc-decoder-deny-egress"]}]'
     spec:
       serviceAccountName: REQUIRED_ROLELESS_DECODER_SERVICE_ACCOUNT
       containerConcurrency: 1
@@ -46,8 +46,6 @@ spec:
             tcpSocket:
               port: 8080
           volumeMounts:
-            - name: config
-              mountPath: /var/run/decoder
             - name: scratch
               mountPath: /tmp
       volumes:

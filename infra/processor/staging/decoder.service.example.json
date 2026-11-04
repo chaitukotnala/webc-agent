@@ -1,0 +1,82 @@
+{
+  "apiVersion": "serving.knative.dev/v1",
+  "kind": "Service",
+  "metadata": {
+    "name": "webc-decoder-staging",
+    "labels": {
+      "cloud.googleapis.com/location": "asia-south1"
+    },
+    "annotations": {
+      "run.googleapis.com/minScale": "0",
+      "run.googleapis.com/maxScale": "1",
+      "run.googleapis.com/ingress": "internal",
+      "run.googleapis.com/invoker-iam-disabled": "false"
+    }
+  },
+  "spec": {
+    "template": {
+      "metadata": {
+        "annotations": {
+          "autoscaling.knative.dev/minScale": "0",
+          "autoscaling.knative.dev/maxScale": "1",
+          "run.googleapis.com/execution-environment": "gen2",
+          "run.googleapis.com/cpu-throttling": "true",
+          "run.googleapis.com/startup-cpu-boost": "false",
+          "run.googleapis.com/vpc-access-egress": "all-traffic",
+          "run.googleapis.com/network-interfaces": "[{\"network\":\"REQUIRED_STAGING_NETWORK\",\"subnetwork\":\"REQUIRED_STAGING_SUBNET\",\"tags\":[\"webc-decoder-deny-egress\"]}]"
+        }
+      },
+      "spec": {
+        "serviceAccountName": "REQUIRED_DISTINCT_ROLELESS_DECODER_SERVICE_ACCOUNT",
+        "containerConcurrency": 1,
+        "timeoutSeconds": 8,
+        "containers": [
+          {
+            "image": "REQUIRED_REVIEWED_DECODER_REGISTRY_IMAGE_SHA256_DIGEST",
+            "ports": [
+              {
+                "containerPort": 8080
+              }
+            ],
+            "resources": {
+              "limits": {
+                "cpu": "1",
+                "memory": "512Mi"
+              }
+            },
+            "startupProbe": {
+              "tcpSocket": {
+                "port": 8080
+              }
+            },
+            "env": [
+              {
+                "name": "DECODER_PUBLIC_CONFIG",
+                "value": "{\"environment\":\"staging\",\"enabled\":false,\"isolationAccepted\":false,\"audience\":\"https://decoder-required.a.run.app\",\"callerSubject\":\"0\",\"callerEmail\":\"webc-processor-runtime@aiwebc-processor-staging.iam.gserviceaccount.com\",\"artifactDigest\":\"sha256:0000000000000000000000000000000000000000000000000000000000000000\",\"publicKeys\":{\"keys\":[]},\"publicKeysNotAfter\":1}"
+              },
+              {
+                "name": "DECODER_ARTIFACT_DIGEST",
+                "value": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+              }
+            ],
+            "volumeMounts": [
+              {
+                "name": "scratch",
+                "mountPath": "/tmp"
+              }
+            ]
+          }
+        ],
+        "volumes": [
+          {
+            "name": "scratch",
+            "emptyDir": {
+              "medium": "Memory",
+              "sizeLimit": "16Mi"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

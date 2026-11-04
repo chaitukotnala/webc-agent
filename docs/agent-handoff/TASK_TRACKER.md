@@ -577,3 +577,86 @@ Owner conditional architecture approval authorizes local separate Cloud Run deco
 Local implementation and verification are complete: final pinned gateway/decoder images rebuilt offline; focused F9/F10 tests22/22, decoder container12/12, gateway container2/2, full npm check411/411, boundaries/typecheck/build and diff checks pass. The local Cloud Run template uses valid disabled public config and adds no decoder secret binding. `libXau` upstream COPYING notice is included in the decoder image.
 
 Task remains BLOCKED for release/activation acceptance: Docker Scout CVE scan requires authentication and was not run; final image SBOMs retain 38 decoder and 29 gateway unresolved component-license records, and libXau binary provenance remains unverified. Cloud Run isolation/IAM/egress and DC1-DC13/AC1-AC13 are not tested. F9F all-writer barrier also remains BLOCKED. Evidence and exact IDs are in ../M3_F10_ISOLATED_CLOUD_RUN_DECODER_REPORT.md and ignored work/m3-f10/. Next: authorized current-database image CVE scan and independent license/provenance review; separately approve and perform Cloud Run acceptance only after all gates.
+
+
+## F11-PREP-01 - 2026-11-02 - Codex - IN_PROGRESS
+
+Claimed local deployment preparation and read-only verification; baseline8aa262dd97e71fb88e35249c6d5941afa45b6869. Existing resources owner-reported, no gcloud on PATH/common install paths; no remote facts verified. Preserve owner files/private Wrangler/secrets. No resource/IAM/deployment/upload/activation/migration/billing/Git change. Independent F10 QA deferred by owner, not waived.
+
+
+## F11-PREP-01 FINAL - 2026-11-02 - Codex - DONE (preparation only)
+
+Closes preceding IN_PROGRESS claim. Disabled staging gateway/decoder JSON configs, offline release validator, 18-step print-only read-only inventory, all migration/CVE/license/AC1-AC13/DC1-DC13/cost/rollback/approval procedures and complete changed-file inventory delivered in [F11 readiness report](../M3_F11_CONTROLLED_STAGING_DEPLOYMENT_READINESS.md). F10 undeclared mount corrected, no runtime redesign.
+
+Verified npm check411/411 exit0; UI27/27; Studio13/13; focused23/23 including writer race; migration/recovery/replay5/5; offline prep16/16; decoder12/12; gateway2/2; F9F Linux17/reference13; smoke/staging local dry-run/syntax/diff PASS. Found stale old F10 image exports, preserved them and exported exact final cached images into F11 evidence; roots/all13+18 referenced blobs and SPDX bindings verified.
+
+Preparation DONE is not release acceptance. READY owner review; CONDITIONAL GO independent local artifact review; NO-GO deployment now/activation. Current CVE/license/libXau, independent F10/F8 QA (deferred NOT waived), deployed isolation/F2/AC/DC and durable all-writer proof remain open. Quota/originals retained. Cloud resources owner-reported only (no configured gcloud found); no cloud call/mutation, upload, secret, migration, billing, activation, egress/publishing/Cron/Meta/M4/commit/push. Owner files/private configuration preserved. Await owner review; future controlled test-deployment and activation approvals separate.
+
+
+## F12-PREP-01 - 2026-11-02 - Codex - IN_PROGRESS
+
+Claimed controlled staging deployment runbook preparation only. Preserve all F11 and owner changes at baseline8aa262dd97e71fb88e35249c6d5941afa45b6869. No upload/deploy/IAM/DNS/Cloudflare/secret/billing/remote migration/activation/Git changes. Narrow staging blockers and defer comprehensive supply-chain/production hardening per owner F12; no isolation waiver.
+
+
+## F12-PREP-01 FINAL - 2026-11-02 - Codex - DONE (preparation only)
+
+Closes F12 IN_PROGRESS. Deliverable [F12 staging runbook](../M3_F12_STAGING_DEPLOYMENT_RUNBOOK.md), new public null-input template, disabled local renderer and four preparation regressions. Exact later owner upload/deployment/digest verification/rollback commands and minimal eight-check fixture plan complete; public references remain intentionally unfilled rather than invented. Renderer rejects activation/secret fields, wrong/mutable image digests, shared identities, stale key metadata, invalid origin/version values; emits disabled configs only and refuses output overwrite.
+
+Fresh evidence: npm check411/411 exit0, boundaries/typecheck/build PASS; prep20/20, focused23/23, decoder12/12, gateway2/2, JS/7 PowerShell blocks/local JSON rendering/diff PASS. Cached final images independently match F10 identities/architecture/USER. Logs work/m3-f12/. No new UI/Studio/full Linux suite run claimed.
+
+GO local preparation review, CONDITIONAL GO disabled scaffold after existing roleless decoder identity/network/secret/config/SDK/permission prerequisites and explicit owner upload/deploy approval; NO-GO current execution/processing canary. Comprehensive supply-chain and production hardening deferred for this disabled scope per F12; independent QA not waived. Actual cloud auth/F2/isolation, shared data prerequisites and retained-quota recovery boundary still gate processing. No remote action, secret access/change, upload/deploy/activation/provider/Meta/Git change. Owner/F11 changes preserved. Stop at owner review boundary.
+
+
+## F12B-BOOTSTRAP-01 - 2026-11-04 - Codex - IN_PROGRESS
+
+Claimed local two-phase first-deployment configuration bootstrap fix. Preserve existing F11/F12 and owner changes. Validate public config with actual runtime schema; require pinned config reference and exact public-payload comparison before disabled manifests. No secret/key access or creation, cloud operation, activation, commit or push.
+
+
+## F12B-BOOTSTRAP-01 FINAL - 2026-11-04 - Codex - DONE (local implementation/preparation)
+
+Closes preceding F12B IN_PROGRESS claim. Fixed first-deployment circular dependency: --prepare-config generates only disabled public gateway config and hash bindings with gatewayConfigVersion=null; actual gateway/decoder schema and original expiry validated. --prepare-disabled requires separate manifest inputs, exact pinned ENABLED staging secret metadata and matching owner-downloaded public bytes before emitting immutable disabled manifests. Public-input/expiry drift and overwrite rejected; key material never required/read by renderer. Real raw32-byte channel mount/access and cloud state remain unverified. remoteVerified=false and activationReady=false.
+
+Changed: scripts/prepare-cloud-run-staging.mjs; tests/cloud-run-staging-preparation.test.mjs; docs/M3_F12_STAGING_DEPLOYMENT_RUNBOOK.md; docs/agent-handoff/CURRENT_STATE.md, TASK_TRACKER.md, DECISIONS.md. Runbook6A-6D has exact later owner create-version1, public-byte verification and manifest commands; existing secret/uncertain upload or post-review digest drift stops without automatic add/retry/overwrite. Creation and deployment approvals remain separate. Preserved all owner/F11 changes, .gitignore, .vscode, private configuration, immutable images and original key lifecycle. No application/image/dependency change.
+
+Fresh verification: npm run check PASS exit0 (411/411, zero failures/cancellations/skips; boundaries/typecheck/Worker dry-run/web build PASS). Preparation25/25 PASS, including nine F12/F12B cases and sixteen existing prep regressions. JS syntax/offline default/F11 preflight PASS; all11 PowerShell blocks parsed, git diff --check and untracked touched-source whitespace checks PASS. Logs work/m3-f12b/. No new container/Linux/UI or real-cloud acceptance run claimed. No owner/cloud key or secret creation/access, infrastructure change, upload/deployment, remote migration, activation, egress/publishing/Cron, commit or push. Existing synthetic cryptographic tests only; no owner key material inspected.
+
+GO local preparation; NO-GO cloud execution under this task. After filling verified public inputs in work/m3-f12/owner-inputs.json with gatewayConfigVersion=null, next owner command: node --experimental-strip-types scripts/prepare-cloud-run-staging.mjs --prepare-config. Then stop for review and separate config-upload approval (runbook6B); cloud access/startup/IAM/isolation/F2/QA and retained-quota writer gates remain unchanged. [F12 runbook](../M3_F12_STAGING_DEPLOYMENT_RUNBOOK.md), sections6/11. Branch m3-ai-content-studio, HEAD8aa262dd97e71fb88e35249c6d5941afa45b6869 unchanged.
+
+
+## F12C-NETWORK-01 - 2026-11-04 - Codex - IN_PROGRESS
+
+Claimed minimal network-interface tags array correction following owner-reported Google dry-run rejection. Preserve owner inputs/evidence/output byte-for-byte; use a new exclusive review directory for regeneration. No cloud validation/mutation/deployment, key/secret/IAM change, activation, commit or push.
+
+
+## F12C-NETWORK-01 FINAL - 2026-11-04 - Codex - DONE (local fix and regeneration)
+
+Closes F12C IN_PROGRESS. Both generated network-interface annotations now encode tags as string arrays. Corrected renderer, preflight expectation, two staging JSON templates and two related YAML templates. --review-id is a restricted path-free phase-two output label; all original config/reference/hash/expiry checks and exclusive directory/file writes remain. No default output overwrite, cleanup or revision/input identity changes.
+
+Actual regenerated owner files: work/m3-f12/owner-review-f12c-01/{gateway,decoder,gateway-config-required,decoder-config,summary}.json. Both manifests differ from rejected originals only in tag representation; configuration/decoder/summary bytes identical. All11 existing public inputs/evidence/artifacts SHA256-unchanged at final verification; original key expiry still >10min. No phase-one rerun, new secret version or config upload needed. Old rejected artifacts preserved.
+
+Exact changed-file inventory (12): scripts/prepare-cloud-run-staging.mjs; scripts/processor-release-preflight.mjs; infra/processor/staging/gateway.service.example.json; infra/processor/staging/decoder.service.example.json; infra/processor/cloud-run.activation.example.yaml; infra/processor/cloud-run.decoder.example.yaml; tests/cloud-run-staging-preparation.test.mjs; tests/processor-release-preflight.test.mjs; docs/M3_F12_STAGING_DEPLOYMENT_RUNBOOK.md; docs/agent-handoff/CURRENT_STATE.md; TASK_TRACKER.md; DECISIONS.md. Preserved all pre-existing owner/F11/F12 changes including .gitignore/.vscode/private configuration. No application/image/dependency update.
+
+Fresh checks: npm run check PASS exit0,411/411 tests (zero failures/cancellations/skips), boundaries/typecheck/Worker dry-run/web build PASS; focused preparation28/28 PASS; all13 PowerShell blocks parsed; JS syntax/offline F11 preflight/diff/untracked whitespace checks PASS. Actual preservation comparison11/11 PASS. Logs work/m3-f12c/. No new container/Linux/UI or real-cloud acceptance run claimed. HEAD8aa262dd97e71fb88e35249c6d5941afa45b6869 unchanged on m3-ai-content-studio; no commit/push.
+
+GO owner Google dry-run of corrected disabled files, with existing prerequisites still valid. Next: section12 owner-only decoder and gateway gcloud run services replace --dry-run commands against owner-review-f12c-01. For another local render use --prepare-disabled --review-id f12c-02 (or another fresh unused label); never delete/overwrite prior artifacts. Remaining blocker: corrected real-cloud acceptance NOT RUN here; prior IAM/startup/auth/F2/isolation/independent-QA/retained-quota writer gates remain unchanged for later execution/activation. No cloud mutation/deployment/IAM/secret/billing/DNS change, processing/egress/publishing/Cron activation. [F12 runbook](../M3_F12_STAGING_DEPLOYMENT_RUNBOOK.md), section12, contains complete inventory/procedure/evidence and approval boundaries.
+
+
+## M3-FINAL-01 - 2026-11-04 - Codex - IN_PROGRESS
+
+Claimed final repository audit, exact-origin disabled preparation, focused integration fixes and fresh local verification. Preserve all owner inputs/evidence and immutable images. No remote changes or activation; real-cloud, Meta and independent QA acceptance remain separate.
+
+
+## M3-FINAL-01 - 2026-11-04 - Codex - IN_PROGRESS verification
+
+Exact-origin normal and aggregate-diagnostics-only public config reviews prepared exclusively under work/m3-final; original35 owner files SHA256 unchanged. Loopback non-media WIF probe and no-overwrite container evidence paths implemented. Local UI27/Studio13, F10 decoder12/gateway2, F9F Linux17/reference13, smoke/staging dry-run pass. Full npm check still running; no final count claimed. Real Cloud Run metadata/native isolation, all-writer durable proof and trusted-provider/live photo route composition remain blocked on reviewed decisions. No remote mutation or activation. See M3_FINAL_STAGING_ACTIVATION_AND_PUBLISHING_RUNBOOK.md and draft completion report.
+
+
+## M3-FINAL-01 FINAL - 2026-11-04 - Codex
+
+Local preparation/verification deliverables: DONE. Overall M3/live acceptance: BLOCKED (not complete). Closes IN_PROGRESS execution; no active test process remains. Delivered the16-checkpoint M3_FINAL_STAGING_ACTIVATION_AND_PUBLISHING_RUNBOOK.md and M3_FINAL_DEVELOPMENT_COMPLETION_REPORT.md, exact-origin normal/aggregate-diagnostics-only public reviews, bounded loopback non-media WIF probe, focused regressions and preserved historical container evidence.
+
+Acceptance evidence: npm check414/414 exit0 with boundaries/typecheck/build; final preparation21/21; initial focused28/28; migration preflight5/5; UI27/Studio13; decoder12/gateway2; Linux17/reference13; smoke/staging/auth-probe local dry-runs;12 PowerShell blocks; diff/whitespace;35/35 owner files preserved. Exact images retained. No simulated result promoted to cloud/Meta acceptance.
+
+Remaining dependencies: actual WIF/F2 and internal-hop acceptance; native-child metadata/network confinement on Cloud Run (owner/F8 decision if current host cannot satisfy it); durable all-writer admission/fencing/provider reconciliation (retain quota meanwhile); independent accepted-media contract and reviewed live staging photo route/dispatcher composition; Meta app/account/OAuth/delivery and one approved photo; independent final review. Flags/secret configuration alone cannot close these code/trust gates. All requested safe local work is handed off without weakening those controls. No M3 completion or M4 authorization claimed.
+
+Owner next: runbook1/2 read-only inventory,3 existing diagnostic public-config review; upload and disabled deployment approvals remain separate. Preserve v1/all owner evidence; no force/overwrite, key expiry extension, remote mutation or commit/push authorized by this task.

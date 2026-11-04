@@ -35,7 +35,15 @@ export class CloudRunProcessorTransport implements Pick<Fetcher,'fetch'> {
    !(init.body instanceof Uint8Array)||init.body.length===0||init.body.length>2_000_000)throw unavailable();
   const body=init.body.slice(),headers=new Headers(init.headers as HeadersInit);
   if(headers.has('authorization')||headers.has('x-serverless-authorization')||headers.has('cookie'))throw unavailable();
-  const controller=new AbortController(),parent=init.signal;
+  return this.request(false,body,headers,init.signal as AbortSignal|undefined) as never;
+ };
+ /** No media, grant or token is exposed. A 503 needs aggregate-log correlation to distinguish disabled admission from platform failure. */
+ async probe(signal?:AbortSignal):Promise<{status:number}> {
+  const response=await this.request(true,undefined,new Headers(),signal);
+  return {status:response.status};
+ }
+ private async request(probe:boolean,body:Uint8Array|undefined,headers:Headers,parent?:AbortSignal):Promise<Response> {
+  const controller=new AbortController();
   const abort=()=>controller.abort();parent?.addEventListener('abort',abort,{once:true});
   if(parent?.aborted)controller.abort();
   let timer:ReturnType<typeof setTimeout>|undefined;
@@ -67,7 +75,8 @@ export class CloudRunProcessorTransport implements Pick<Fetcher,'fetch'> {
     typeof claims.exp!=='number'||typeof claims.iat!=='number'||claims.iat>now+5||claims.iat<now-60||
     claims.exp<=now+5||claims.exp>now+3600||claims.exp<=claims.iat||signal.aborted)throw unavailable();
    headers.set('authorization','Bearer '+result.token);
-   const r=await this.transport(this.config.serviceOrigin+'/v1/jpeg/normalize',{method:'POST',body:body as BodyInit,headers,redirect:'manual',signal});
+   const r=await this.transport(this.config.serviceOrigin+(probe?'/readyz':'/v1/jpeg/normalize'),{method:probe?'GET':'POST',...(body?{body:body as BodyInit}:{}),headers,redirect:'manual',signal});
+   if(probe){await r.body?.cancel().catch(()=>{});if(![204,401,403,503].includes(r.status))throw unavailable();return new Response(null,{status:r.status});}
    if(r.status!==200){await r.body?.cancel().catch(()=>{});throw unavailable();}
    return new Response(await bounded(r,2_000_000,signal),{status:200,headers:r.headers}) as never;
   })(),new Promise<never>((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(unavailable());},10000);})]);

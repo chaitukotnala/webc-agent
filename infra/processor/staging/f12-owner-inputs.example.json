@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "deploymentId": "f12-20261102-01",
+  "gatewayImageDigest": "sha256:1c142a9491ea9bd0fb4a0ef6c3678603fe1518ea6ca71db52af4842666c9e600",
+  "decoderImageDigest": "sha256:c36ab723db481a3cb783acdc75707ad5c35a72725b97b6c425ad4980b605ba2d",
+  "decoderServiceAccount": "webc-processor-decoder@aiwebc-processor-staging.iam.gserviceaccount.com",
+  "network": "webc-processor-staging-vpc",
+  "subnet": null,
+  "gatewayOrigin": null,
+  "decoderOrigin": null,
+  "invokerSubject": null,
+  "gatewayRuntimeSubject": null,
+  "gatewayConfigSecret": null,
+  "gatewayConfigVersion": null,
+  "gatewayChannelSecret": null,
+  "gatewayChannelVersion": null,
+  "channelKeyId": null,
+  "channelKeyNotAfter": null
+}

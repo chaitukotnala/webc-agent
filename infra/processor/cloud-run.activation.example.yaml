@@ -26,7 +26,7 @@ spec:
         run.googleapis.com/cpu-throttling: 'true'
         # Gateway internal decoder calls must traverse the reviewed network; not a deployed policy.
         run.googleapis.com/vpc-access-egress: all-traffic
-        run.googleapis.com/network-interfaces: '[{"network":"REQUIRED_STAGING_NETWORK","subnetwork":"REQUIRED_STAGING_SUBNET","tags":"webc-gateway-staging"}]'
+        run.googleapis.com/network-interfaces: '[{"network":"REQUIRED_STAGING_NETWORK","subnetwork":"REQUIRED_STAGING_SUBNET","tags":["webc-gateway-staging"]}]'
     spec:
       serviceAccountName: REQUIRED_STAGING_RUNTIME_SERVICE_ACCOUNT
       containerConcurrency: 1

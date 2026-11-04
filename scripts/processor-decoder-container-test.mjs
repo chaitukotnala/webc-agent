@@ -1,10 +1,14 @@
 // Synthetic keys/bytes stay in memory. Local Docker only, no cloud or Meta calls.
 import assert from 'node:assert/strict';
 import {spawn,spawnSync} from 'node:child_process';
-import {readFile,writeFile} from 'node:fs/promises';
+import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {generateKeyPair,exportJWK,SignJWT} from 'jose';
 import {createHash,randomUUID} from 'node:crypto';
-if(process.argv.length!==2)throw Error('No arguments accepted');
+const label=process.argv[2];
+if(process.argv.length>3||(label!==undefined&&!/^[a-z][a-z0-9-]{0,31}$/.test(label)))throw Error('Invalid evidence label');
+const evidence=label?'work/m3-final/container-'+label:'work/m3-f10';
+if(label)await mkdir(evidence); // exclusive output; preserve previous acceptance evidence
+
 const image=(await readFile('work/m3-f10/decoder-image-id.txt','utf8')).replace(/^\uFEFF/,'').replaceAll('\0','').trim();
 // PowerShell5 writes UTF16; fall back to decoding the file explicitly.
 const rawId=await readFile('work/m3-f10/decoder-image-id.txt');const id=rawId[0]===255?rawId.toString('utf16le').replace(/^\uFEFF/,'').trim():image;
@@ -21,7 +25,7 @@ try:
  c.request(p.get('method','POST'),p.get('path','/v1/jpeg/normalize'),base64.b64decode(p.get('body','')),p['headers']);r=c.getresponse();body=r.read(2004101);print(json.dumps({'status':r.status,'headers':dict(r.getheaders()),'body':base64.b64encode(body).decode()}))
 except Exception:print(json.dumps({'transportFailed':True}))
 finally:c.close()`;
-const execRequest=(cid,payload)=>new Promise((resolve,reject)=>{const child=spawn('docker',['exec','-i',cid,'python','-B','-c',client],{windowsHide:true,stdio:['pipe','pipe','pipe']});const chunks=[];const errors=[];child.stderr.on('data',b=>errors.push(b));let size=0;const timer=setTimeout(()=>{child.kill();reject(Error('Client deadline'));},12000);child.stdout.on('data',b=>{size+=b.length;if(size>3_000_000){child.kill();reject(Error('Client bound'));}else chunks.push(b);});child.on('error',()=>{clearTimeout(timer);reject(Error('Client unavailable'));});child.on('close',code=>{clearTimeout(timer);if(code!==0){writeFile('work/m3-f10/client-error.log',Buffer.concat(errors));reject(Error('Client unavailable'));}else{try{resolve(JSON.parse(Buffer.concat(chunks).toString()));}catch{reject(Error('Client response rejected'));}}});child.stdin.on('error',()=>{});child.stdin.end(JSON.stringify(payload));});
+const execRequest=(cid,payload)=>new Promise((resolve,reject)=>{const child=spawn('docker',['exec','-i',cid,'python','-B','-c',client],{windowsHide:true,stdio:['pipe','pipe','pipe']});const chunks=[];const errors=[];child.stderr.on('data',b=>errors.push(b));let size=0;const timer=setTimeout(()=>{child.kill();reject(Error('Client deadline'));},12000);child.stdout.on('data',b=>{size+=b.length;if(size>3_000_000){child.kill();reject(Error('Client bound'));}else chunks.push(b);});child.on('error',()=>{clearTimeout(timer);reject(Error('Client unavailable'));});child.on('close',code=>{clearTimeout(timer);if(code!==0){writeFile(evidence+'/client-error.log',Buffer.concat(errors));reject(Error('Client unavailable'));}else{try{resolve(JSON.parse(Buffer.concat(chunks).toString()));}catch{reject(Error('Client response rejected'));}}});child.stdin.on('error',()=>{});child.stdin.end(JSON.stringify(payload));});
 const start=(enabled)=>{const name='webc-f10-decoder-'+randomUUID().replaceAll('-','');const args=['create','--pull=never','--name',name,'--network=none','--read-only','--user=65532:65532','--cap-drop=ALL','--security-opt=no-new-privileges','--pids-limit=16','--memory=512m','--memory-swap=512m','--cpus=1','--ulimit=nofile=64:64','--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=16m'];if(enabled)args.push('--env','DECODER_PUBLIC_CONFIG='+JSON.stringify(config));args.push(id);const cid=docker(args);active.push({cid,name});docker(['start',cid]);return cid;};
 try{
  const cid=start(true),bearer=await token();const headers={authorization:'Bearer '+bearer,'content-type':'image/jpeg','x-webc-decode-request':randomUUID(),'x-webc-decode-deadline':String(Date.now()+6000)};
@@ -52,6 +56,6 @@ p=json.loads(sys.stdin.readline());c=http.client.HTTPConnection('127.0.0.1',8080
  assert.equal(stopped,true,'Native parser survived client cancellation');pass('observed native process group stops after real client socket cancellation');
  const disabled=start(false);let off;for(let n=0;n<20;n++){off=await execRequest(disabled,{method:'GET',path:'/readyz',headers:{authorization:'Bearer '+bearer}});if(!off.transportFailed)break;await new Promise(r=>setTimeout(r,100));}assert.notEqual(off.status,204);pass('same immutable image stays disabled without explicit synthetic public config');
  const logs=docker(['logs',cid]);assert.ok(!logs.includes(bearer)&&!logs.includes('SYNTHETIC-ARTIST')&&!logs.includes('ICC_PROFILE'));pass('logs contain no bearer or synthetic source metadata');
- await writeFile('work/m3-f10/container-results.json',JSON.stringify({image:id,checks,passed:checks,cloudAccepted:false,syntheticGoogleIdentity:true},null,2));
+ await writeFile(evidence+'/container-results.json',JSON.stringify({image:id,checks,passed:checks,cloudAccepted:false,syntheticGoogleIdentity:true},null,2));
  console.log('F10 local service container: '+checks+'/'+checks+' PASS');
-}catch(error){for(const {cid} of active){try{await writeFile('work/m3-f10/failed-service-start.log',docker(['logs',cid]));}catch{}}throw error;}finally{for(const {cid,name} of active){docker(['rm','--force',cid]);assert.equal(docker(['container','ls','--all','--filter','name=^/'+name+'$','--format','{{.ID}}']),'');}}
+}catch(error){for(const {cid} of active){try{await writeFile(evidence+'/failed-service-start.log',docker(['logs',cid]));}catch{}}throw error;}finally{for(const {cid,name} of active){docker(['rm','--force',cid]);assert.equal(docker(['container','ls','--all','--filter','name=^/'+name+'$','--format','{{.ID}}']),'');}}

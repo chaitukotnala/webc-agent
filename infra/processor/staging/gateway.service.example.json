@@ -1,0 +1,93 @@
+{
+  "apiVersion": "serving.knative.dev/v1",
+  "kind": "Service",
+  "metadata": {
+    "name": "webc-processor-staging",
+    "labels": {
+      "cloud.googleapis.com/location": "asia-south1"
+    },
+    "annotations": {
+      "run.googleapis.com/minScale": "0",
+      "run.googleapis.com/maxScale": "1",
+      "run.googleapis.com/ingress": "all",
+      "run.googleapis.com/invoker-iam-disabled": "false"
+    }
+  },
+  "spec": {
+    "template": {
+      "metadata": {
+        "annotations": {
+          "autoscaling.knative.dev/minScale": "0",
+          "autoscaling.knative.dev/maxScale": "1",
+          "run.googleapis.com/execution-environment": "gen2",
+          "run.googleapis.com/cpu-throttling": "true",
+          "run.googleapis.com/startup-cpu-boost": "false",
+          "run.googleapis.com/vpc-access-egress": "all-traffic",
+          "run.googleapis.com/network-interfaces": "[{\"network\":\"REQUIRED_STAGING_NETWORK\",\"subnetwork\":\"REQUIRED_STAGING_SUBNET\",\"tags\":[\"webc-gateway-staging\"]}]"
+        }
+      },
+      "spec": {
+        "serviceAccountName": "webc-processor-runtime@aiwebc-processor-staging.iam.gserviceaccount.com",
+        "containerConcurrency": 1,
+        "timeoutSeconds": 10,
+        "containers": [
+          {
+            "image": "REQUIRED_REVIEWED_GATEWAY_REGISTRY_IMAGE_SHA256_DIGEST",
+            "ports": [
+              {
+                "containerPort": 8080
+              }
+            ],
+            "resources": {
+              "limits": {
+                "cpu": "1",
+                "memory": "512Mi"
+              }
+            },
+            "startupProbe": {
+              "tcpSocket": {
+                "port": 8080
+              }
+            },
+            "volumeMounts": [
+              {
+                "name": "config",
+                "mountPath": "/var/run/processor"
+              },
+              {
+                "name": "channel",
+                "mountPath": "/var/run/secrets/processor-channel"
+              }
+            ]
+          }
+        ],
+        "volumes": [
+          {
+            "name": "config",
+            "secret": {
+              "secretName": "REQUIRED_STAGING_CONFIG_SECRET",
+              "items": [
+                {
+                  "key": "REQUIRED_PINNED_VERSION",
+                  "path": "config.json"
+                }
+              ]
+            }
+          },
+          {
+            "name": "channel",
+            "secret": {
+              "secretName": "REQUIRED_STAGING_CHANNEL_SECRET",
+              "items": [
+                {
+                  "key": "REQUIRED_PINNED_VERSION",
+                  "path": "key"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

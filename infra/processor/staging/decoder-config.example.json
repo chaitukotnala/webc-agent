@@ -1,0 +1,13 @@
+{
+  "environment": "staging",
+  "enabled": false,
+  "isolationAccepted": false,
+  "audience": "https://decoder-required.a.run.app",
+  "callerSubject": "0",
+  "callerEmail": "webc-processor-runtime@aiwebc-processor-staging.iam.gserviceaccount.com",
+  "artifactDigest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "publicKeys": {
+    "keys": []
+  },
+  "publicKeysNotAfter": 1
+}
